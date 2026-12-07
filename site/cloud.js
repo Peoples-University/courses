@@ -90,7 +90,7 @@ function addStyles() {
   #acctMenu{position:absolute;right:0;top:calc(100% + 8px);z-index:70;min-width:230px;background:var(--card,#fff);color:var(--ink,#20211f);
     border:1px solid var(--line,#dcd8d2);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:6px;display:grid;gap:2px}
   #acctMenu[hidden]{display:none}
-  .ispup #acctMenu{border-radius:0}
+  .ispup #acctMenu{border-radius:0;background:#fff}
   #acctMenu .am-who{display:grid;padding:8px 10px 10px;border-bottom:1px solid var(--line,#dcd8d2);margin-bottom:4px}
   #acctMenu .am-who small{color:var(--mute,#5e5a55)}
   #acctMenu .am-item{text-align:left;border:0;background:transparent;color:inherit;padding:9px 10px!important;border-radius:6px;font:inherit}
