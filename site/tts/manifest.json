@@ -1,0 +1,31 @@
+{
+ "v": 1,
+ "model": {
+  "parts": [
+   "model.b64.part0.txt",
+   "model.b64.part1.txt",
+   "model.b64.part2.txt"
+  ],
+  "chars": 84027828,
+  "bytes": 92361116,
+  "sha256": "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478"
+ },
+ "wasm": {
+  "parts": [
+   "ortwasm.b64.part0.txt"
+  ],
+  "chars": 5056640,
+  "bytes": 14848852,
+  "sha256": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d"
+ },
+ "voices": {
+  "bf_emma": 522240,
+  "bf_isabella": 522240,
+  "bm_george": 522240,
+  "bm_fable": 522240,
+  "af_heart": 522240,
+  "af_bella": 522240,
+  "am_michael": 522240,
+  "am_fenrir": 522240
+ }
+}

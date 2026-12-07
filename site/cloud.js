@@ -1,0 +1,439 @@
+// Sign-in and saved data for the course app.
+//
+// The app (app.js) was first written as a one-person prototype that kept all
+// its data in the browser's localStorage. This file signs the person in with
+// Supabase, loads their data and the shared course data from the database,
+// serves it to app.js through localStorage, and saves changes back to the
+// right place:
+//
+//   course_content  shared course data everyone in the course reads; staff write
+//   staff_content   staff-only data (facilitators and the Course Lead)
+//   user_state      each person's own work and settings (only they can see it)
+//   reading_texts   checked text of each reading (staff write)
+//
+// Privacy is enforced by the database's row-level security, not by this file.
+(() => {
+'use strict';
+
+const CFG = {
+  url: 'https://eubjcsknvlzgyyyvwwks.supabase.co',
+  key: 'sb_publishable_wROWBG-8bgGgkhJBuU7F5g_Vd5GOb_s',   // public by design
+  course: 'political-economy-101',
+};
+const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l', visitor: 'v' };
+const ROLE_NAME = { participant: 'Participant', facilitator: 'Facilitator', lead: 'Course Lead', visitor: 'Visitor' };
+
+// Per-week fields that are course settings rather than personal work.
+const WEEK_SHARED = ['states', 'unlock', 'tpls', 'prompts', 'qd', 'qwin'];
+const FAC_SET = 'inst';   // the "Facilitator notes" set, visible to everyone
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = s => document.querySelector(s);
+
+let sb, me, course, members = [];
+const STORE = new Map();          // key -> string, what app.js sees
+const BASE = new Map();           // last saved shared value, to skip unchanged writes
+
+// ---------------------------------------------------------------- key routing
+const SHARED_KEYS = new Set(['pup-proto-global', 'pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock']);
+const STAFF_KEYS = new Set(['pup-proto-people']);
+const PERSONAL_KEYS = new Set(['pup-moved-anns', 'pup-theme', 'pup-tts-voice']);
+const isWeekKey = k => k === 'pup-s3-proto-v1' ||
+  (k.startsWith('pup-proto-') && !SHARED_KEYS.has(k) && !STAFF_KEYS.has(k));
+const isTextKey = k => k.startsWith('pup-text-');
+const managed = k => typeof k === 'string' &&
+  (SHARED_KEYS.has(k) || STAFF_KEYS.has(k) || PERSONAL_KEYS.has(k) || isWeekKey(k) || isTextKey(k));
+
+const isStaff = () => me && (me.role === 'facilitator' || me.role === 'lead');
+const isLead = () => me && me.role === 'lead';
+
+// ---------------------------------------------------------------- UI helpers
+function screen(html) {
+  let el = $('#cloudScreen');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'cloudScreen';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<div class="cs-box">${html}</div>`;
+  return el;
+}
+function addStyles() {
+  const st = document.createElement('style');
+  st.textContent = `
+  #cloudScreen{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;
+    background:var(--bg,#f4f3f1);padding:20px}
+  #cloudScreen .cs-box{max-width:440px;width:100%;background:var(--card,#fff);border:1px solid var(--line,#8a8f85);
+    padding:28px;font-family:Lexend,system-ui,sans-serif;color:var(--ink,#20211f)}
+  #cloudScreen h1{font-size:1.4rem;margin:0 0 8px}
+  #cloudScreen p{line-height:1.5}
+  #cloudScreen input{width:100%;box-sizing:border-box;padding:10px;margin:6px 0 10px;font:inherit}
+  #cloudScreen button,#peopleBox button{font:inherit;padding:9px 14px;cursor:pointer;border:1px solid #8a8f85;background:#fffdf4;color:#20211f}
+  #cloudScreen .cs-or{text-align:center;margin:14px 0;color:#666}
+  #cloudScreen .cs-wide{width:100%}
+  #cloudScreen .cs-msg{min-height:1.4em;color:#235e92}
+  .proto,[aria-label="View as"],#instBox{display:none!important}
+  #acct{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.9rem}
+  #acct button{font:inherit;padding:4px 10px;cursor:pointer}
+  #peopleBox{position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px}
+  #peopleBox .pb{background:var(--card,#fff);color:var(--ink,#20211f);max-width:760px;width:100%;padding:22px;border:1px solid #8a8f85}
+  #peopleBox table{width:100%;border-collapse:collapse;margin:8px 0 18px}
+  #peopleBox td,#peopleBox th{border-bottom:1px solid #ddd;padding:6px 4px;text-align:left;vertical-align:top}
+  #peopleBox input,#peopleBox select{font:inherit;padding:6px}
+  `;
+  document.head.appendChild(st);
+}
+
+function loadScript(src) {
+  return new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+// ---------------------------------------------------------------- sign-in
+const here = () => location.origin + location.pathname;
+
+function showSignIn(msg) {
+  screen(`
+    <h1>Political Economy 101</h1>
+    <p>People's University. Sign in to read, annotate and save your work.</p>
+    <button class="cs-wide" id="csGoogle">Sign in with Google</button>
+    <div class="cs-or">or</div>
+    <label for="csEmail">Email me a sign-in link</label>
+    <input id="csEmail" type="email" autocomplete="email" placeholder="you@example.org">
+    <button class="cs-wide" id="csSend">Send link</button>
+    <p class="cs-msg" id="csMsg">${esc(msg || '')}</p>`);
+  $('#csGoogle').onclick = () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here() } });
+  $('#csSend').onclick = async () => {
+    const email = $('#csEmail').value.trim();
+    if (!email) return;
+    $('#csMsg').textContent = 'Sending…';
+    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: here() } });
+    $('#csMsg').textContent = error ? 'Could not send the link: ' + error.message : 'Check your email for the sign-in link.';
+  };
+}
+
+function showWaiting(status, email) {
+  const text = status === 'declined'
+    ? 'Your request to join was declined. If you think this is a mistake, contact People\'s University.'
+    : 'Thanks for signing in. The Course Lead will approve your place in the course, and then this page will open. You can close it and come back later.';
+  screen(`<h1>Political Economy 101</h1><p>${esc(text)}</p>
+    <p class="cs-msg">Signed in as ${esc(email)}</p>
+    <button id="csCheck">Check again</button> <button id="csOut">Sign out</button>`);
+  $('#csCheck').onclick = () => location.reload();
+  $('#csOut').onclick = signOut;
+}
+
+async function signOut() {
+  await sb.auth.signOut();
+  location.href = here();
+}
+
+// ---------------------------------------------------------------- loading
+async function loadAll(uid) {
+  const [content, mine, staff, texts] = await Promise.all([
+    sb.from('course_content').select('key,data').eq('course_id', course.id),
+    sb.from('user_state').select('key,data').eq('course_id', course.id).eq('user_id', uid),
+    isStaff() ? sb.from('staff_content').select('key,data').eq('course_id', course.id) : { data: [] },
+    sb.from('reading_texts').select('reading_key,body').eq('course_id', course.id),
+  ]);
+  for (const r of [content, mine, staff, texts]) if (r.error) throw r.error;
+  const C = Object.fromEntries(content.data.map(r => [r.key, r.data]));
+  const U = Object.fromEntries(mine.data.map(r => [r.key, r.data]));
+  const T = Object.fromEntries((staff.data || []).map(r => [r.key, r.data]));
+
+  // Global course data, plus which week this person last had open.
+  if (C['pup-proto-global'] || U['cur'] != null) {
+    const g = { ...(C['pup-proto-global'] || {}) };
+    if (U['cur'] != null) g.cur = U['cur'];
+    if (C['pup-proto-global']) STORE.set('pup-proto-global', JSON.stringify(g));
+  }
+  for (const k of ['pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock'])
+    if (C[k] != null) STORE.set(k, JSON.stringify(C[k]));
+
+  // People: facilitator tags come from the real course members.
+  const people = { ...(T['pup-proto-people'] || {}) };
+  Object.assign(people, peopleFromMembers());
+  STORE.set('pup-proto-people', JSON.stringify(people));
+
+  // Weeks: personal work merged with the shared course settings for that week.
+  const weekKeys = new Set([
+    ...Object.keys(U).filter(isWeekKey),
+    ...Object.keys(C).filter(k => k.startsWith('week:')).map(k => k.slice(5)),
+  ]);
+  for (const k of weekKeys) {
+    const S = { ...(U[k] || {}) };
+    const shared = C['week:' + k];
+    if (shared) {
+      for (const f of WEEK_SHARED) if (f in shared) S[f] = shared[f];
+      const facSet = (shared.sets || []).find(s => s.id === FAC_SET);
+      if (facSet) S.sets = [...(S.sets || []).filter(s => s.id !== FAC_SET), facSet];
+      S.anns = [...(S.anns || []).filter(a => a.set !== FAC_SET), ...(shared.anns || [])];
+      BASE.set('week:' + k, JSON.stringify(sharedOfWeek(S)));
+    }
+    if (Object.keys(S).length) STORE.set(k, JSON.stringify(S));
+  }
+
+  for (const k of PERSONAL_KEYS) if (U[k] != null) STORE.set(k, typeof U[k] === 'string' ? U[k] : JSON.stringify(U[k]));
+  for (const r of texts.data) STORE.set('pup-text-' + r.reading_key, JSON.stringify(r.body));
+  for (const [k, v] of Object.entries(C)) if (SHARED_KEYS.has(k)) BASE.set(k, JSON.stringify(v));
+}
+
+const tagOf = m => m.tag || (m.display_name || 'Staff').replace(/\s+/g, '');
+function peopleFromMembers() {
+  const inst = members.filter(m => m.role === 'facilitator' || m.role === 'lead').map(tagOf);
+  const lead = members.find(m => m.role === 'lead');
+  return { inst, lead: lead ? tagOf(lead) : (inst[0] || '') };
+}
+
+function sharedOfWeek(S) {
+  const out = {};
+  for (const f of WEEK_SHARED) if (f in S) out[f] = S[f];
+  out.sets = (S.sets || []).filter(s => s.id === FAC_SET);
+  out.anns = (S.anns || []).filter(a => a.set === FAC_SET);
+  return out;
+}
+
+// ---------------------------------------------------------------- saving
+const timers = new Map();
+function queueSave(k) {
+  clearTimeout(timers.get(k));
+  timers.set(k, setTimeout(() => save(k).catch(err => warn('Could not save your changes: ' + err.message)), 700));
+}
+
+async function upsert(table, row, conflict) {
+  const { error } = await sb.from(table).upsert(row, { onConflict: conflict });
+  if (error) throw error;
+}
+const userRow = (key, data) => ({ course_id: course.id, user_id: me.user_id, key, data });
+
+async function save(k) {
+  const raw = STORE.get(k);
+  if (raw == null) {
+    if (isTextKey(k) && isStaff())
+      await sb.from('reading_texts').delete().eq('course_id', course.id).eq('reading_key', k.slice(9));
+    else if (PERSONAL_KEYS.has(k) || isWeekKey(k))
+      await sb.from('user_state').delete().eq('course_id', course.id).eq('user_id', me.user_id).eq('key', k);
+    return;
+  }
+  let val;
+  try { val = JSON.parse(raw); } catch { val = raw; }
+
+  if (k === 'pup-proto-global') {
+    const { cur, ...rest } = val;
+    if (cur != null) await upsert('user_state', userRow('cur', cur), 'course_id,user_id,key');
+    if (isStaff()) await saveShared(k, rest);
+  } else if (SHARED_KEYS.has(k)) {
+    if (isStaff()) await saveShared(k, val);
+  } else if (STAFF_KEYS.has(k)) {
+    if (isStaff()) {
+      const { inst, lead, ...rest } = val;
+      await upsert('staff_content', { course_id: course.id, key: k, data: rest }, 'course_id,key');
+    }
+  } else if (isWeekKey(k)) {
+    const personal = { ...val };
+    for (const f of WEEK_SHARED) delete personal[f];
+    personal.sets = (val.sets || []).filter(s => s.id !== FAC_SET);
+    personal.anns = (val.anns || []).filter(a => a.set !== FAC_SET);
+    await upsert('user_state', userRow(k, personal), 'course_id,user_id,key');
+    if (isStaff()) await saveShared('week:' + k, sharedOfWeek(val));
+  } else if (isTextKey(k)) {
+    if (isStaff()) await upsert('reading_texts',
+      { course_id: course.id, reading_key: k.slice(9), body: val }, 'course_id,reading_key');
+  } else {
+    await upsert('user_state', userRow(k, val), 'course_id,user_id,key');
+  }
+}
+
+async function saveShared(key, data) {
+  const s = JSON.stringify(data);
+  if (BASE.get(key) === s) return;
+  await upsert('course_content', { course_id: course.id, key, data }, 'course_id,key');
+  BASE.set(key, s);
+}
+
+function warn(msg) {
+  console.warn(msg);
+  let w = $('#cloudWarn');
+  if (!w) {
+    w = document.createElement('div');
+    w.id = 'cloudWarn';
+    w.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;z-index:9997;background:#e57858;color:#fff;padding:10px 14px;font-family:system-ui';
+    document.body.appendChild(w);
+  }
+  w.textContent = msg;
+  clearTimeout(w._t);
+  w._t = setTimeout(() => w.remove(), 8000);
+}
+
+// Flush pending saves when leaving the page.
+addEventListener('pagehide', () => { for (const [k, t] of timers) { clearTimeout(t); save(k); } });
+
+// ---------------------------------------------------------------- storage bridge
+function installStorageBridge() {
+  const P = Storage.prototype;
+  const get = P.getItem, set = P.setItem, rem = P.removeItem;
+  P.getItem = function (k) {
+    if (this === window.localStorage && managed(k)) return STORE.has(k) ? STORE.get(k) : null;
+    return get.call(this, k);
+  };
+  P.setItem = function (k, v) {
+    if (this === window.localStorage && managed(k)) {
+      v = String(v);
+      if (STORE.get(k) === v) return;
+      STORE.set(k, v);
+      queueSave(k);
+      return;
+    }
+    return set.call(this, k, v);
+  };
+  P.removeItem = function (k) {
+    if (this === window.localStorage && managed(k)) {
+      if (!STORE.has(k)) return;
+      STORE.delete(k);
+      queueSave(k);
+      return;
+    }
+    return rem.call(this, k);
+  };
+  // The prototype's role and facilitator pickers become the real ones.
+  sessionStorage.setItem('pup-role', ROLE_LETTER[me.role]);
+  if (isStaff()) sessionStorage.setItem('pup-inst', tagOf(me));
+}
+
+// ---------------------------------------------------------------- account bar and People pane
+function accountBar(email) {
+  const row = document.querySelector('header.top .row');
+  if (!row) return;
+  const span = document.createElement('span');
+  span.id = 'acct';
+  span.innerHTML = `<span>${esc(me.display_name || email)} · ${ROLE_NAME[me.role]}</span>` +
+    (isStaff() ? `<button id="acctPeople">People${pendingCount() ? ` (${pendingCount()} waiting)` : ''}</button>` : '') +
+    `<button id="acctOut">Sign out</button>`;
+  row.appendChild(span);
+  $('#acctOut').onclick = signOut;
+  if (isStaff()) $('#acctPeople').onclick = openPeople;
+}
+let roster = [];
+const pendingCount = () => roster.filter(r => r.status === 'pending').length;
+
+async function loadRoster() {
+  if (!isStaff()) return;
+  const { data, error } = await sb.rpc('course_roster', { c: course.id });
+  if (!error) roster = data || [];
+}
+
+async function openPeople() {
+  await loadRoster();
+  const invites = isLead()
+    ? ((await sb.from('invitations').select('id,email,role,accepted_at').eq('course_id', course.id).order('created_at')).data || [])
+    : [];
+  const roleSel = (cur, id) => `<select data-role="${id}">${Object.keys(ROLE_NAME).map(r =>
+    `<option value="${r}"${r === cur ? ' selected' : ''}>${ROLE_NAME[r]}</option>`).join('')}</select>`;
+  const pending = roster.filter(r => r.status === 'pending');
+  const current = roster.filter(r => r.status === 'approved');
+  let box = $('#peopleBox');
+  if (!box) { box = document.createElement('div'); box.id = 'peopleBox'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="pb">
+    <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">People</h2><button id="pbClose">Close</button></div>
+    ${isLead() ? '' : '<p>Only the Course Lead can approve, invite or change roles.</p>'}
+    <h3>Waiting for approval</h3>
+    ${pending.length ? `<table><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr>${pending.map(r => `<tr>
+      <td>${esc(r.display_name)}</td><td>${esc(r.email)}</td><td>${isLead() ? roleSel('participant', r.user_id) : 'Participant'}</td>
+      <td>${isLead() ? `<button data-approve="${r.user_id}">Approve</button> <button data-decline="${r.user_id}">Decline</button>` : ''}</td></tr>`).join('')}</table>`
+      : '<p>No one is waiting.</p>'}
+    ${isLead() ? `<h3>Invite someone</h3>
+      <p>They join straight away when they sign in with this email.</p>
+      <input id="pbEmail" type="email" placeholder="name@example.org" style="width:260px"> ${roleSel('participant', 'new')}
+      <input id="pbTag" placeholder="Tag (facilitators, no spaces)" style="width:200px"> <button id="pbInvite">Invite</button>
+      ${invites.length ? `<table><tr><th>Invited</th><th>Role</th><th>Status</th><th></th></tr>${invites.map(i => `<tr><td>${esc(i.email)}</td><td>${ROLE_NAME[i.role]}</td>
+        <td>${i.accepted_at ? 'Joined' : 'Not signed in yet'}</td><td>${i.accepted_at ? '' : `<button data-uninvite="${i.id}">Cancel</button>`}</td></tr>`).join('')}</table>` : ''}` : ''}
+    <h3>In the course</h3>
+    <table><tr><th>Name</th><th>Email</th><th>Role</th><th>Tag</th><th></th></tr>${current.map(r => `<tr>
+      <td>${esc(r.display_name)}</td><td>${esc(r.email)}</td>
+      <td>${isLead() && r.user_id !== me.user_id ? roleSel(r.role, r.user_id) : ROLE_NAME[r.role]}</td>
+      <td>${isLead() && r.role !== 'participant' && r.role !== 'visitor' ? `<input data-tag="${r.user_id}" value="${esc(r.tag || '')}" style="width:110px">` : esc(r.tag || '')}</td>
+      <td>${isLead() && r.user_id !== me.user_id ? `<button data-remove="${r.user_id}">Remove</button>` : ''}</td></tr>`).join('')}</table>
+    <p id="pbMsg" class="cs-msg"></p></div>`;
+  const msg = t => { $('#pbMsg').textContent = t; };
+  const upd = async (uid, patch) => {
+    const { error } = await sb.from('course_members').update(patch).eq('course_id', course.id).eq('user_id', uid);
+    if (error) msg('Could not save: ' + error.message); else openPeople();
+  };
+  $('#pbClose').onclick = () => { box.remove(); location.reload(); };
+  box.querySelectorAll('[data-approve]').forEach(b => b.onclick = () => {
+    const role = box.querySelector(`[data-role="${b.dataset.approve}"]`)?.value || 'participant';
+    upd(b.dataset.approve, { status: 'approved', role, decided_at: new Date().toISOString(), decided_by: me.user_id });
+  });
+  box.querySelectorAll('[data-decline]').forEach(b => b.onclick = () => {
+    const reason = prompt('Reason for declining (optional):') || null;
+    upd(b.dataset.decline, { status: 'declined', decline_reason: reason, decided_at: new Date().toISOString(), decided_by: me.user_id });
+  });
+  box.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => {
+    if (confirm('Remove this person from the course? Their saved work is kept.')) upd(b.dataset.remove, { status: 'removed' });
+  });
+  box.querySelectorAll('select[data-role]').forEach(s => {
+    if (s.dataset.role === 'new' || pending.some(p => p.user_id === s.dataset.role)) return;
+    s.onchange = () => upd(s.dataset.role, { role: s.value });
+  });
+  box.querySelectorAll('[data-tag]').forEach(i => i.onchange = () => upd(i.dataset.tag, { tag: i.value.trim() || null }));
+  box.querySelectorAll('[data-uninvite]').forEach(b => b.onclick = async () => {
+    await sb.from('invitations').delete().eq('id', b.dataset.uninvite); openPeople();
+  });
+  const inv = $('#pbInvite');
+  if (inv) inv.onclick = async () => {
+    const email = $('#pbEmail').value.trim().toLowerCase();
+    const role = box.querySelector('[data-role="new"]').value;
+    if (!email) return;
+    const { error } = await sb.from('invitations').insert({ course_id: course.id, email, role, created_by: me.user_id });
+    if (error) return msg('Could not invite: ' + error.message);
+    const tag = $('#pbTag').value.trim();
+    if (tag) msg('Invited. Set their tag here after they first sign in.'); else openPeople();
+  };
+}
+
+// ---------------------------------------------------------------- start
+async function start() {
+  addStyles();
+  screen('<p>Loading…</p>');
+  await loadScript(SUPABASE_JS);
+  sb = window.supabase.createClient(CFG.url, CFG.key, {
+    auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true },
+  });
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return showSignIn();
+  const user = session.user;
+
+  const { data: status, error: joinErr } = await sb.rpc('join_course', { course_slug: CFG.course });
+  if (joinErr) return showSignIn('Something went wrong: ' + joinErr.message);
+  if (status !== 'approved') return showWaiting(status, user.email);
+
+  const c = await sb.from('courses').select('id,slug,title').eq('slug', CFG.course).single();
+  if (c.error) throw c.error;
+  course = c.data;
+  const m = await sb.from('course_members').select('user_id,role,status,tag').eq('course_id', course.id).eq('status', 'approved');
+  if (m.error) throw m.error;
+  const ids = m.data.map(x => x.user_id);
+  const p = await sb.from('profiles').select('id,display_name').in('id', ids);
+  const names = Object.fromEntries((p.data || []).map(x => [x.id, x.display_name]));
+  members = m.data.map(x => ({ ...x, display_name: names[x.user_id] || '' }));
+  me = members.find(x => x.user_id === user.id);
+  if (!me) return showWaiting('pending', user.email);
+
+  await loadAll(user.id);
+  await loadRoster();
+  installStorageBridge();
+  $('#cloudScreen')?.remove();
+  await loadScript('app.js');
+  accountBar(user.email);
+}
+
+start().catch(err => {
+  console.error(err);
+  screen(`<h1>Political Economy 101</h1><p>The course couldn't load: ${esc(err.message || err)}</p>
+    <button onclick="location.reload()">Try again</button>`);
+});
+})();

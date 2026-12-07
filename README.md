@@ -37,3 +37,12 @@ same tests run on every pull request.
 ## Setup
 
 See [docs/setup.md](docs/setup.md).
+
+## The site
+
+`site/` is published to GitHub Pages by `.github/workflows/pages.yml`.
+`site/app.js` is the course app (first written as a single-person prototype)
+and `site/cloud.js` signs people in and connects it to the database. The
+Supabase address and publishable key in `cloud.js` are public by design; the
+database's privacy rules decide what each person can read or change.
+Slide decks are not stored in this public repository.

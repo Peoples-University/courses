@@ -278,6 +278,25 @@ select t.ok(t.n('select * from public.wiki_revisions') = 1, 'visitor reads the w
 select t.fails($$insert into public.wiki_revisions (term_id, body) select id, 'vandal' from public.wiki_terms$$,
   'visitor cannot edit the wiki');
 
+
+------------------------------------------------------------------ personal and staff storage
+select t.as_user(:A);
+insert into public.user_state (course_id, key, data) values (:C, 'pup-proto-s3', '{"read":{"r1":true}}');
+select t.ok(t.n('select * from public.user_state') = 1, 'Ana saves her own work');
+select t.as_user(:L);
+select t.ok(t.n('select * from public.user_state') = 0, 'not even the lead sees Ana''s saved personal state');
+select t.as_user(:V);
+insert into public.user_state (course_id, key, data) values (:C, 'theme', '"dark"');
+select t.ok(t.n('select * from public.user_state') = 1, 'visitor can keep personal settings');
+select t.as_user(:F);
+insert into public.staff_content (course_id, key, data) values (:C, 'people', '{"roster":[]}');
+select t.as_user(:A);
+select t.ok(t.n('select * from public.staff_content') = 0, 'participant cannot see staff content');
+select t.fails($$insert into public.staff_content (course_id, key, data) values ((select id from public.courses where slug='political-economy-101'), 'x', '{}')$$,
+  'participant cannot write staff content');
+select t.as_user(:L);
+select t.ok(t.n('select * from public.staff_content') = 1, 'lead sees staff content');
+
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);
 select t.fails('select * from public.drive_grants', 'even the lead cannot read Drive grants (server only)');
