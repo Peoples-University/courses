@@ -134,14 +134,19 @@ select t.as_user(:F);
 insert into public.class_list (course_id, name, email, phone, access_needs, dietary)
 values (:C, 'Ana', 'ana@example.org', '555', 'large print', 'vegan');
 insert into public.evaluations (course_id, subject_name, body) values (:C, 'Ana', 'strong contributions');
-select t.ok(t.n('select * from public.class_list') = 1, 'facilitator sees the Class List');
+select t.ok(t.n('select * from public.class_list') = 3, 'facilitator sees the Class List (two approved participants plus one typed row)');
 select t.as_user(:A);
-select t.ok(t.n('select * from public.class_list') = 0, 'participant cannot see the Class List');
+select t.ok(t.n('select * from public.class_list') = 1, 'participant sees only her own Class List row');
+select t.ok(t.n('select * from public.class_list where user_id is distinct from ' || quote_literal(:A)) = 0,
+  'participant cannot see anyone else''s Class List row');
 select t.ok(t.n('select * from public.evaluations') = 0, 'participant cannot see Evaluations');
 select t.fails($$insert into public.class_list (course_id, name) values ((select id from public.courses where slug='political-economy-101'), 'x')$$,
   'participant cannot add to the Class List');
 select t.as_user(:V);
 select t.ok(t.n('select * from public.class_list') = 0, 'visitor cannot see the Class List');
+select t.as_user(:B);
+select t.ok(t.changed($q$update public.class_list set dietary = 'changed by Ben' where user_id <> auth.uid() or user_id is null$q$) = 0,
+  'Ben cannot change anyone else''s Class List row');
 select t.as_user(:O);
 select t.ok(t.n('select * from public.class_list') = 0, 'outsider cannot see the Class List');
 select t.as_user(:L);
@@ -296,6 +301,29 @@ select t.fails($$insert into public.staff_content (course_id, key, data) values 
   'participant cannot write staff content');
 select t.as_user(:L);
 select t.ok(t.n('select * from public.staff_content') = 1, 'lead sees staff content');
+
+------------------------------------------------------------------ profile page
+select t.as_user(:A);
+select t.ok(t.changed($q$update public.class_list set name = 'Ana R.', pronouns = 'she/her', phone = '555-0101',
+  access_needs = 'captions', dietary = 'vegan', email = 'fake@example.org' where user_id = auth.uid()$q$) = 1,
+  'Ana updates her own profile details');
+select t.ok((select email from public.class_list where user_id = auth.uid()) = 'ana@example.org',
+  'Ana''s row keeps her sign-in email even if she tries to change it');
+select t.fails($$update public.class_list set user_id = '00000000-0000-0000-0000-0000000000b1' where user_id = auth.uid()$$,
+  'Ana cannot hand her row to Ben');
+select t.as_user(:F);
+select t.ok((select pronouns || ' ' || dietary from public.class_list where name = 'Ana R.') = 'she/her vegan',
+  'facilitator sees Ana''s pronouns and dietary restrictions');
+select t.as_user(:V);
+insert into public.class_list (course_id, user_id, name, dietary) values (:C, :V, 'Vi', 'no nuts');
+select t.ok(t.n('select * from public.class_list') = 1, 'visitor can add and see only their own row');
+select t.fails($$insert into public.class_list (course_id, user_id, name) values ((select id from public.courses where slug='political-economy-101'), '00000000-0000-0000-0000-0000000000a1', 'x')$$,
+  'visitor cannot add a row for someone else');
+select t.as_user(:O);
+select t.fails($$insert into public.class_list (course_id, user_id, name) values ((select id from public.courses where slug='political-economy-101'), auth.uid(), 'Out')$$,
+  'outsider cannot add a row in a course they are not in');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.class_list') = 1, 'Ben still sees only his own row');
 
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);

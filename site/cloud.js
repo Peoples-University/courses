@@ -81,6 +81,30 @@ function addStyles() {
   #peopleBox table{width:100%;border-collapse:collapse;margin:8px 0 18px}
   #peopleBox td,#peopleBox th{border-bottom:1px solid #ddd;padding:6px 4px;text-align:left;vertical-align:top}
   #peopleBox input,#peopleBox select{font:inherit;padding:6px}
+  #acctPic{width:38px;height:38px;border-radius:50%;padding:0!important;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;
+    background:var(--nec,#2f4a6d);color:#fff;font-weight:700;font-size:.95rem;letter-spacing:.02em;border:2px solid var(--card,#fff);
+    box-shadow:0 0 0 1px var(--line,#dcd8d2);cursor:pointer}
+  #acctPic img{width:100%;height:100%;object-fit:cover;display:block}
+  #acctPic:focus-visible{outline:3px solid var(--y,#f6d64a);outline-offset:2px}
+  #profileBox{position:fixed;inset:0;z-index:9998;background:var(--bg,#f4f3f1);overflow:auto;padding:30px 16px;font-family:Lexend,system-ui,sans-serif;color:var(--ink,#20211f)}
+  #profileBox .pf{max-width:620px;margin:0 auto;background:var(--card,#fff);border:1px solid var(--line,#dcd8d2);padding:26px}
+  #profileBox .pf-top{display:flex;gap:16px;align-items:center;margin-bottom:6px}
+  #profileBox .pf-top .pic{width:72px;height:72px;border-radius:50%;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;
+    background:var(--nec,#2f4a6d);color:#fff;font-size:1.6rem;font-weight:700}
+  #profileBox .pf-top .pic img{width:100%;height:100%;object-fit:cover}
+  #profileBox h1{margin:0;font-size:1.5rem}
+  #profileBox h2{font-size:1.05rem;margin:22px 0 4px}
+  #profileBox label{display:grid;gap:4px;margin-top:12px;font-weight:600}
+  #profileBox label small{font-weight:400;color:var(--mute,#5e5a55)}
+  #profileBox input,#profileBox textarea{font:inherit;font-weight:400;padding:8px 10px;width:100%;box-sizing:border-box;
+    border:1px solid var(--line,#8a8f85);background:var(--card,#fff);color:var(--ink,#20211f)}
+  #profileBox input[readonly]{background:transparent;border-style:dashed;color:var(--mute,#5e5a55)}
+  #profileBox textarea{min-height:64px;resize:vertical}
+  #profileBox button{font:inherit;padding:9px 14px;cursor:pointer;border:1px solid #8a8f85;background:#fffdf4;color:#20211f}
+  #profileBox button.pri{background:var(--nec,#2f4a6d);color:#fff;border-color:var(--nec,#2f4a6d)}
+  #profileBox .pf-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:20px}
+  #profileBox .pf-note{color:var(--mute,#5e5a55);font-size:.92rem;line-height:1.5}
+  #profileBox .pf-msg{min-height:1.4em;color:var(--nec,#235e92)}
   `;
   document.head.appendChild(st);
 }
@@ -157,9 +181,11 @@ async function loadAll(uid) {
   for (const k of ['pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock'])
     if (C[k] != null) STORE.set(k, JSON.stringify(C[k]));
 
-  // People: facilitator tags come from the real course members.
+  // People: facilitator tags come from the real course members, and the
+  // Class List from its own table (each person can edit their own row there).
   const people = { ...(T['pup-proto-people'] || {}) };
   Object.assign(people, peopleFromMembers());
+  if (isStaff()) people.roster = await loadClassList(people.roster);
   STORE.set('pup-proto-people', JSON.stringify(people));
 
   // Weeks: personal work merged with the shared course settings for that week.
@@ -202,6 +228,66 @@ function sharedOfWeek(S) {
   return out;
 }
 
+// ---------------------------------------------------------------- Class List
+// app.js keeps the Class List as P.roster, rows of {id, name, pronouns, email,
+// phone, access, diet}. Here those rows live in public.class_list: staff see
+// and edit every row; each person also sees and edits their own row (linked by
+// user_id) from the profile page.
+const isUuid = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ''));
+const LIST_COLS = 'id,user_id,name,pronouns,email,phone,access_needs,dietary';
+const ROSTER_BASE = new Map();    // database id -> last saved row (JSON)
+const LOCAL_IDS = new Map();      // the app's temporary id for a new row -> database id
+const fromDb = r => ({ id: r.id, uid: r.user_id || null, name: r.name || '', pronouns: r.pronouns || '',
+  email: r.email || '', phone: r.phone || '', access: r.access_needs || '', diet: r.dietary || '' });
+const toDb = r => ({ course_id: course.id, name: r.name || '', pronouns: r.pronouns || null, email: r.email || null,
+  phone: r.phone || null, access_needs: r.access || null, dietary: r.diet || null });
+
+async function loadClassList(oldRoster) {
+  // Rows typed into the first version's Class List move into the table once.
+  const legacy = (oldRoster || []).filter(r => r && !isUuid(r.id) && (r.name || r.email));
+  if (legacy.length) {
+    const { error } = await sb.from('class_list').insert(legacy.map(toDb));
+    if (error) warn('Could not move the old Class List: ' + error.message);
+    else {
+      // Drop them from the old place so they aren't moved twice.
+      const old = (await sb.from('staff_content').select('data').eq('course_id', course.id).eq('key', 'pup-proto-people').maybeSingle()).data;
+      const { roster, ...rest } = (old && old.data) || {};
+      await upsert('staff_content', { course_id: course.id, key: 'pup-proto-people', data: rest }, 'course_id,key');
+    }
+  }
+  const { data, error } = await sb.from('class_list').select(LIST_COLS).eq('course_id', course.id).order('name');
+  if (error) throw error;
+  const rows = data.map(fromDb);
+  for (const r of rows) ROSTER_BASE.set(r.id, JSON.stringify(toDb(r)));
+  return rows;
+}
+
+async function saveClassList(roster) {
+  const seen = new Set();
+  for (const r of roster) {
+    let id = isUuid(r.id) ? r.id : LOCAL_IDS.get(r.id);
+    const row = toDb(r);
+    const json = JSON.stringify(row);
+    if (!id) {
+      id = crypto.randomUUID();
+      const { error } = await sb.from('class_list').insert({ id, ...row });
+      if (error) throw error;
+      LOCAL_IDS.set(r.id, id);
+    } else if (ROSTER_BASE.get(id) !== json) {
+      const { error } = await sb.from('class_list').update(row).eq('id', id);
+      if (error) throw error;
+    }
+    ROSTER_BASE.set(id, json);
+    seen.add(id);
+  }
+  for (const id of [...ROSTER_BASE.keys()]) {
+    if (seen.has(id)) continue;
+    const { error } = await sb.from('class_list').delete().eq('id', id);
+    if (error) throw error;
+    ROSTER_BASE.delete(id);
+  }
+}
+
 // ---------------------------------------------------------------- saving
 const timers = new Map();
 function queueSave(k) {
@@ -235,7 +321,8 @@ async function save(k) {
     if (isStaff()) await saveShared(k, val);
   } else if (STAFF_KEYS.has(k)) {
     if (isStaff()) {
-      const { inst, lead, ...rest } = val;
+      const { inst, lead, roster, ...rest } = val;
+      await saveClassList(roster || []);
       await upsert('staff_content', { course_id: course.id, key: k, data: rest }, 'course_id,key');
     }
   } else if (isWeekKey(k)) {
@@ -316,18 +403,103 @@ function installStorageBridge() {
 }
 
 // ---------------------------------------------------------------- account bar and People pane
+const initials = name => {
+  const w = String(name || '').trim().split(/\s+/).filter(Boolean);
+  return ((w[0] || '?')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase();
+};
+const picHtml = () => me.avatar_url
+  ? `<img src="${esc(me.avatar_url)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode('${esc(initials(me.display_name)).replace(/'/g, '')}'))">`
+  : esc(initials(me.display_name));
+
 function accountBar(email) {
   const row = document.querySelector('header.top .row');
   if (!row) return;
   const span = document.createElement('span');
   span.id = 'acct';
-  span.innerHTML = `<span>${esc(me.display_name || email)} · ${ROLE_NAME[me.role]}</span>` +
-    (isStaff() ? `<button id="acctPeople">People${pendingCount() ? ` (${pendingCount()} waiting)` : ''}</button>` : '') +
-    `<button id="acctOut">Sign out</button>`;
+  span.innerHTML = (isStaff() ? `<button id="acctPeople">People${pendingCount() ? ` (${pendingCount()} waiting)` : ''}</button>` : '') +
+    `<button id="acctPic" title="${esc(me.display_name || email)}: your profile" aria-label="Your profile (${esc(me.display_name || email)})">${picHtml()}</button>`;
   row.appendChild(span);
-  $('#acctOut').onclick = signOut;
+  $('#acctPic').onclick = () => openProfile(email);
   if (isStaff()) $('#acctPeople').onclick = openPeople;
 }
+function refreshPic(email) {
+  const b = $('#acctPic');
+  if (!b) return;
+  b.innerHTML = picHtml();
+  b.title = `${me.display_name || email}: your profile`;
+  b.setAttribute('aria-label', `Your profile (${me.display_name || email})`);
+}
+
+// ---------------------------------------------------------------- profile page
+async function openProfile(email) {
+  const { data: mine, error } = await sb.from('class_list').select(LIST_COLS)
+    .eq('course_id', course.id).eq('user_id', me.user_id).maybeSingle();
+  if (error) return warn('Could not open your profile: ' + error.message);
+  const r = mine ? fromDb(mine) : { name: me.display_name || '', pronouns: '', phone: '', access: '', diet: '' };
+  const name = me.display_name || r.name || '';
+  let box = $('#profileBox');
+  if (!box) { box = document.createElement('div'); box.id = 'profileBox'; document.body.appendChild(box); }
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-labelledby', 'pfTitle');
+  box.innerHTML = `<div class="pf">
+    <button id="pfBack">← Back to the course</button>
+    <div class="pf-top" style="margin-top:18px"><div class="pic" aria-hidden="true">${picHtml()}</div>
+      <div><h1 id="pfTitle">Your profile</h1><div class="pf-note">${esc(ROLE_NAME[me.role])}${me.tag ? ' · tag ' + esc(me.tag) : ''}</div></div></div>
+    <p class="pf-note">Your name shows to everyone in the course. Everything else here is seen only by the facilitators and the Course Lead, in the Class List.</p>
+    <form id="pfForm" novalidate>
+      <label>Name<input id="pfName" autocomplete="name" required value="${esc(name)}"></label>
+      <label>Pronouns <small>Optional</small><input id="pfPron" list="pfPronList" placeholder="e.g. she/her, they/them" value="${esc(r.pronouns)}"></label>
+      <datalist id="pfPronList"><option value="she/her"><option value="he/him"><option value="they/them"><option value="she/they"><option value="he/they"><option value="any pronouns"><option value="ask me"></datalist>
+      <label>Email <small>The address you sign in with. It can't be changed here.</small><input id="pfEmail" type="email" readonly value="${esc(email)}"></label>
+      <label>Phone <small>Optional</small><input id="pfPhone" type="tel" autocomplete="tel" value="${esc(r.phone)}"></label>
+      <label>Access needs <small>Anything that would help you take part, like captions, large print or seating</small><textarea id="pfAccess">${esc(r.access)}</textarea></label>
+      <label>Dietary restrictions <small>For food at sessions</small><textarea id="pfDiet">${esc(r.diet)}</textarea></label>
+      <div class="pf-row"><button class="pri" type="submit" id="pfSave">Save</button><span class="pf-msg" id="pfMsg" role="status"></span></div>
+    </form>
+    <h2>Account</h2>
+    <div class="pf-row" style="margin-top:6px"><button id="pfOut">Sign out</button></div>
+  </div>`;
+  let saved = false, dirty = false;
+  const msg = t => { $('#pfMsg').textContent = t; };
+  box.querySelectorAll('input,textarea').forEach(el => el.addEventListener('input', () => { dirty = true; msg(''); }));
+  const close = () => {
+    if (dirty && !confirm('Leave without saving your changes?')) return;
+    box.remove();
+    document.removeEventListener('keydown', onKey);
+    $('#acctPic')?.focus();
+    // Staff see the Class List, which this may have changed.
+    if (saved && isStaff()) location.reload();
+  };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  $('#pfBack').onclick = close;
+  $('#pfOut').onclick = signOut;
+  $('#pfForm').onsubmit = async e => {
+    e.preventDefault();
+    const v = {
+      name: $('#pfName').value.trim(), pronouns: $('#pfPron').value.trim(), phone: $('#pfPhone').value.trim(),
+      access: $('#pfAccess').value.trim(), diet: $('#pfDiet').value.trim(),
+    };
+    if (!v.name) { msg('Please enter your name.'); $('#pfName').focus(); return; }
+    $('#pfSave').disabled = true;
+    msg('Saving…');
+    const [p, c] = await Promise.all([
+      sb.from('profiles').update({ display_name: v.name }).eq('id', me.user_id),
+      sb.from('class_list').upsert({ ...toDb(v), email: email, user_id: me.user_id }, { onConflict: 'course_id,user_id' }),
+    ]);
+    $('#pfSave').disabled = false;
+    const err = p.error || c.error;
+    if (err) { msg('Could not save: ' + err.message); return; }
+    saved = true; dirty = false;
+    me.display_name = v.name;
+    refreshPic(email);
+    box.querySelector('.pic').innerHTML = picHtml();
+    msg('Saved.');
+  };
+  $('#pfName').focus();
+}
+
 let roster = [];
 const pendingCount = () => roster.filter(r => r.status === 'pending').length;
 
@@ -428,9 +600,9 @@ async function start() {
   const m = await sb.from('course_members').select('user_id,role,status,tag').eq('course_id', course.id).eq('status', 'approved');
   if (m.error) throw m.error;
   const ids = m.data.map(x => x.user_id);
-  const p = await sb.from('profiles').select('id,display_name').in('id', ids);
-  const names = Object.fromEntries((p.data || []).map(x => [x.id, x.display_name]));
-  members = m.data.map(x => ({ ...x, display_name: names[x.user_id] || '' }));
+  const p = await sb.from('profiles').select('id,display_name,avatar_url').in('id', ids);
+  const prof = Object.fromEntries((p.data || []).map(x => [x.id, x]));
+  members = m.data.map(x => ({ ...x, display_name: prof[x.user_id]?.display_name || '', avatar_url: prof[x.user_id]?.avatar_url || null }));
   me = members.find(x => x.user_id === user.id);
   if (!me) return showWaiting('pending', user.email);
 
