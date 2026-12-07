@@ -1,0 +1,289 @@
+-- Privacy-rule tests. Run with scripts/test-local.sh.
+-- Each "as_user" switches to the signed-in role for one person.
+\set ON_ERROR_STOP 1
+set client_min_messages = notice;
+
+create schema t;
+grant usage on schema t to authenticated, anon;
+create function t.as_user(u uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', u::text, false);
+end $$;
+create function t.ok(cond boolean, what text) returns void language plpgsql as $$
+begin
+  if cond is distinct from true then raise exception 'FAILED: %', what; end if;
+  raise notice 'ok: %', what;
+end $$;
+create function t.n(q text) returns bigint language plpgsql as $$
+declare c bigint;
+begin
+  execute 'select count(*) from (' || q || ') x' into c;
+  return c;
+end $$;
+create function t.changed(q text) returns bigint language plpgsql as $$
+declare c bigint;
+begin
+  execute q;
+  get diagnostics c = row_count;
+  return c;
+end $$;
+create function t.fails(q text, what text) returns void language plpgsql as $$
+begin
+  begin
+    execute q;
+  exception when others then
+    raise notice 'ok: % (refused: %)', what, sqlerrm;
+    return;
+  end;
+  raise exception 'FAILED (was allowed): %', what;
+end $$;
+grant execute on all functions in schema t to authenticated, anon;
+create table t.ids (name text primary key, id uuid);
+grant select, insert on t.ids to authenticated;
+
+-- People
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-00000000000a', 'lead@example.org',  '{"full_name":"Kay"}'),
+  ('00000000-0000-0000-0000-00000000000f', 'fac@example.org',   '{"full_name":"JM"}'),
+  ('00000000-0000-0000-0000-0000000000a1', 'ana@example.org',   '{"full_name":"Ana"}'),
+  ('00000000-0000-0000-0000-0000000000b1', 'ben@example.org',   '{"full_name":"Ben"}'),
+  ('00000000-0000-0000-0000-0000000000c1', 'vis@example.org',   '{"full_name":"Vi"}'),
+  ('00000000-0000-0000-0000-0000000000d1', 'out@example.org',   '{"full_name":"Out"}'),
+  ('00000000-0000-0000-0000-0000000000e1', 'guest@example.org', '{"full_name":"Guest"}');
+
+select t.ok((select count(*) from public.profiles) = 7, 'a profile is made for each new sign-in');
+
+insert into public.course_members (course_id, user_id, role, status, tag)
+select c.id, m.u::uuid, m.r::public.member_role, 'approved', m.tag
+from public.courses c,
+  (values ('00000000-0000-0000-0000-00000000000a','lead','Kay'),
+          ('00000000-0000-0000-0000-00000000000f','facilitator','JM'),
+          ('00000000-0000-0000-0000-0000000000a1','participant',null),
+          ('00000000-0000-0000-0000-0000000000b1','participant',null),
+          ('00000000-0000-0000-0000-0000000000c1','visitor',null)) m(u, r, tag)
+where c.slug = 'political-economy-101';
+
+\set L   '''00000000-0000-0000-0000-00000000000a'''
+\set F   '''00000000-0000-0000-0000-00000000000f'''
+\set A   '''00000000-0000-0000-0000-0000000000a1'''
+\set B   '''00000000-0000-0000-0000-0000000000b1'''
+\set V   '''00000000-0000-0000-0000-0000000000c1'''
+\set O   '''00000000-0000-0000-0000-0000000000d1'''
+\set G   '''00000000-0000-0000-0000-0000000000e1'''
+\set C   '(select id from public.courses where slug = ''political-economy-101'')'
+
+-- A second course nobody here belongs to except Out, to check isolation.
+insert into public.courses (slug, title) values ('other-course', 'Other');
+insert into public.course_members (course_id, user_id, role, status)
+select id, :O, 'lead', 'approved' from public.courses where slug = 'other-course';
+
+set role authenticated;
+
+------------------------------------------------------------------ annotations
+select t.as_user(:A);
+insert into public.annotation_sets (course_id, name) values (:C, 'My notes');
+insert into t.ids select 'setA', id from public.annotation_sets where owner_id = :A;
+insert into public.annotations (set_id, course_id, reading_key, kind, color, anchor, body)
+select id, :C, 's3:r1', 'comment', 'yellow', '{"p":1}', 'private thought' from t.ids where name = 'setA';
+select t.ok(t.n('select * from public.annotations') = 1, 'Ana sees her own annotation');
+
+select t.as_user(:B);
+select t.ok(t.n('select * from public.annotations') = 0, 'Ben cannot see Ana''s private annotation');
+select t.fails($$insert into public.annotations (set_id, course_id, reading_key, kind, anchor)
+  select id, (select id from public.courses where slug='political-economy-101'), 's3:r1', 'highlight', '{}' from t.ids where name = 'setA'$$,
+  'Ben cannot add to a set he cannot see');
+select t.as_user(:F);
+select t.ok(t.n('select * from public.annotations') = 0, 'facilitator cannot see Ana''s private annotation');
+select t.as_user(:L);
+select t.ok(t.n('select * from public.annotations') = 1, 'Course Lead can see Ana''s annotation');
+select t.as_user(:V);
+select t.ok(t.n('select * from public.annotations') = 0, 'visitor cannot see Ana''s private annotation');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.annotations') = 0, 'outsider cannot see Ana''s annotation');
+
+select t.as_user(:A);
+insert into public.annotation_set_shares (set_id, target_user) select id, :B from t.ids where name = 'setA';
+select t.as_user(:B);
+select t.ok(t.n('select * from public.annotations') = 1, 'Ben sees Ana''s set once she shares it with him');
+select t.ok(t.changed($q$update public.annotations set body = 'hacked'$q$) = 0,
+  'Ben cannot edit Ana''s shared annotation');
+select t.as_user(:F);
+select t.ok(t.n('select * from public.annotations') = 0, 'facilitator still cannot see it (shared with Ben only)');
+select t.as_user(:A);
+insert into public.annotation_set_shares (set_id, to_staff) select id, true from t.ids where name = 'setA';
+select t.as_user(:F);
+select t.ok(t.n('select * from public.annotations') = 1, 'facilitator sees it once shared with the facilitator team');
+
+select t.as_user(:F);
+insert into public.annotation_sets (course_id, name, is_facilitator_set) values (:C, 'Facilitator notes', true);
+insert into public.annotations (set_id, course_id, reading_key, kind, anchor, body)
+select id, :C, 's3:r1', 'comment', '{}', 'for everyone' from public.annotation_sets where is_facilitator_set;
+select t.as_user(:V);
+select t.ok(t.n('select * from public.annotations') = 1, 'visitor sees the facilitator set only');
+select t.fails($$insert into public.annotation_sets (course_id, name) values ((select id from public.courses where slug='political-economy-101'), 'mine')$$,
+  'visitor cannot make an annotation set');
+select t.as_user(:A);
+select t.fails($$insert into public.annotation_sets (course_id, name, is_facilitator_set) values ((select id from public.courses where slug='political-economy-101'), 'fake', true)$$,
+  'participant cannot make a facilitator set');
+select t.ok(t.n('select * from public.annotations') = 2, 'Ana sees her own annotation and the facilitator set');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.annotations') = 0, 'outsider sees no facilitator notes');
+
+------------------------------------------------------------------ staff-only records
+select t.as_user(:F);
+insert into public.class_list (course_id, name, email, phone, access_needs, dietary)
+values (:C, 'Ana', 'ana@example.org', '555', 'large print', 'vegan');
+insert into public.evaluations (course_id, subject_name, body) values (:C, 'Ana', 'strong contributions');
+select t.ok(t.n('select * from public.class_list') = 1, 'facilitator sees the Class List');
+select t.as_user(:A);
+select t.ok(t.n('select * from public.class_list') = 0, 'participant cannot see the Class List');
+select t.ok(t.n('select * from public.evaluations') = 0, 'participant cannot see Evaluations');
+select t.fails($$insert into public.class_list (course_id, name) values ((select id from public.courses where slug='political-economy-101'), 'x')$$,
+  'participant cannot add to the Class List');
+select t.as_user(:V);
+select t.ok(t.n('select * from public.class_list') = 0, 'visitor cannot see the Class List');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.class_list') = 0, 'outsider cannot see the Class List');
+select t.as_user(:L);
+select t.ok(t.changed($q$update public.evaluations set body = 'changed'$q$) = 0,
+  'lead cannot edit the facilitator''s evaluation note');
+select t.ok(t.changed($q$delete from public.evaluations$q$) = 1,
+  'lead can remove the facilitator''s evaluation note');
+
+------------------------------------------------------------------ roster and emails
+select t.as_user(:A);
+select t.ok(t.n('select * from public.course_roster((select id from public.courses where slug=''political-economy-101''))') = 0,
+  'participant cannot list emails');
+select t.ok(t.n('select * from public.profiles') = 5, 'participant sees the names of people in the course');
+select t.as_user(:F);
+select t.ok(t.n('select * from public.course_roster((select id from public.courses where slug=''political-economy-101'')) where email is not null') = 5,
+  'facilitator can list members with emails');
+
+------------------------------------------------------------------ roles
+select t.as_user(:A);
+select t.ok(t.changed($q$update public.course_members set role = 'lead'$q$) = 0,
+  'participant cannot change roles');
+select t.as_user(:F);
+select t.ok(t.changed($q$update public.course_members set status = 'removed' where user_id = '00000000-0000-0000-0000-0000000000b1'$q$) = 0,
+  'facilitator cannot remove a participant directly');
+select t.fails($$insert into public.invitations (course_id, email, role) values ((select id from public.courses where slug='political-economy-101'), 'x@example.org', 'participant')$$,
+  'facilitator cannot invite directly');
+
+------------------------------------------------------------------ joining
+select t.as_user(:L);
+insert into public.invitations (course_id, email, role) values (:C, 'guest@example.org', 'visitor');
+select t.as_user(:G);
+select t.ok(public.join_course('political-economy-101') = 'approved', 'invited guest joins straight away');
+select t.ok(public.my_role(:C) = 'visitor', 'invited guest gets the visitor role');
+select t.as_user(:O);
+select t.ok(public.join_course('political-economy-101') = 'pending', 'uninvited person waits for approval');
+select t.ok(t.n('select * from public.course_content') = 0, 'pending person sees no course content');
+select t.ok(t.n('select * from public.profiles where id <> auth.uid()') = 0, 'pending person sees no classmates');
+select t.as_user(:L);
+select t.ok(t.n('select * from public.course_members where status = ''pending''') = 1, 'lead sees the join request');
+update public.course_members set status = 'approved', decided_at = now(), decided_by = auth.uid()
+  where user_id = :O and course_id = :C;
+select t.as_user(:O);
+select t.ok(public.my_role(:C) = 'participant', 'approved request makes a participant');
+select t.as_user(:L);
+update public.course_members set status = 'removed' where user_id = :O and course_id = :C;
+
+------------------------------------------------------------------ quizzes
+select t.as_user(:F);
+insert into public.quiz_keys (course_id, week_key, data)
+values (:C, 's3', '{"questions":{"q1":{"correct":"b","points":1},"q2":{"correct":"a","points":2}}}');
+select t.as_user(:A);
+select t.ok(t.n('select * from public.quiz_keys') = 0, 'participant cannot read the answer key');
+select t.fails($$insert into public.quiz_attempts (course_id, week_key) values ((select id from public.courses where slug='political-economy-101'), 's3')$$,
+  'participant cannot start a closed quiz');
+select t.as_user(:F);
+insert into public.course_content (course_id, key, data) values (:C, 'quiz:s3', '{"open":true}');
+select t.as_user(:A);
+insert into public.quiz_attempts (course_id, week_key, auto_score, answers)
+values (:C, 's3', 100, '{"mcq":{"q1":"b","q2":"c"}}');
+select t.ok((select auto_score from public.quiz_attempts) is null, 'participant cannot set her own score');
+update public.quiz_attempts set answers = '{"mcq":{"q1":"b","q2":"a"}}';
+select t.ok(public.submit_quiz((select id from public.quiz_attempts)) = 3, 'quiz is scored against the hidden key');
+select t.ok(t.changed($q$update public.quiz_attempts set answers = '{}'$q$) = 0, 'submitted quiz cannot be changed');
+select t.as_user(:V);
+select t.fails($$insert into public.quiz_attempts (course_id, week_key) values ((select id from public.courses where slug='political-economy-101'), 's3')$$,
+  'visitor cannot take the quiz');
+select t.fails($$insert into public.practice_answers (course_id, week_key, item_id, answer) values ((select id from public.courses where slug='political-economy-101'), 's3', 'p1', '{}')$$,
+  'visitor cannot submit practice answers');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.quiz_attempts') = 0, 'Ben cannot see Ana''s quiz');
+
+------------------------------------------------------------------ feedback
+select t.as_user(:F);
+insert into public.feedback (course_id, target_kind, target_id, question_id, points, body)
+select :C, 'quiz', id, 'd1', 3, 'good' from public.quiz_attempts;
+select t.as_user(:A);
+select t.ok(t.n('select * from public.feedback') = 1, 'Ana sees feedback on her quiz');
+select t.fails($$insert into public.feedback (course_id, target_kind, target_id, body) select course_id, 'quiz', id, 'self-praise' from public.quiz_attempts$$,
+  'participant cannot write feedback');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.feedback') = 0, 'Ben cannot see Ana''s feedback');
+select t.as_user(:L);
+select t.ok(t.changed($q$update public.feedback set body = 'x'$q$) = 0,
+  'lead cannot edit the facilitator''s comment');
+
+------------------------------------------------------------------ questions for facilitators
+select t.as_user(:A);
+insert into public.reader_questions (course_id, reading_key, anchor, body) values (:C, 's3:r1', '{}', 'what does this mean?');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.reader_questions') = 0, 'Ben cannot see Ana''s question');
+select t.as_user(:F);
+insert into public.reader_question_replies (question_id, body) select id, 'it means...' from public.reader_questions;
+select t.as_user(:A);
+select t.ok(t.n('select * from public.reader_question_replies') = 1, 'Ana sees the facilitator''s reply');
+
+------------------------------------------------------------------ slide notes
+select t.as_user(:A);
+insert into public.slide_notes (course_id, deck_key, slide_index, body) values (:C, 's3', 1, 'my slide note');
+select t.as_user(:L);
+select t.ok(t.n('select * from public.slide_notes') = 0, 'lead cannot see an unshared slide note');
+select t.as_user(:A);
+insert into public.slide_note_shares (note_id, target_user) select id, :B from public.slide_notes;
+select t.as_user(:B);
+select t.ok(t.n('select * from public.slide_notes') = 1, 'Ben sees the slide note shared with him');
+select t.as_user(:L);
+select t.ok(t.n('select * from public.slide_notes') = 1, 'lead sees every shared slide note');
+select t.as_user(:F);
+select t.ok(t.n('select * from public.slide_notes') = 0, 'facilitator cannot see a note shared only with Ben');
+
+------------------------------------------------------------------ approvals
+select t.as_user(:F);
+insert into public.approvals (course_id, kind, payload) values (:C, 'reading.add', '{"title":"x"}');
+select t.fails($$update public.approvals set status = 'approved'$$, 'facilitator cannot approve their own request');
+select t.as_user(:A);
+select t.ok(t.n('select * from public.approvals') = 0, 'participant cannot see approvals');
+select t.as_user(:L);
+select t.ok(t.changed($q$update public.approvals set status = 'approved', decided_by = auth.uid()$q$) = 1,
+  'lead approves');
+
+------------------------------------------------------------------ wiki
+select t.as_user(:A);
+insert into public.wiki_terms (course_id, title, request_reason) values (:C, 'Surplus value', 'key term');
+select t.fails($$insert into public.wiki_terms (course_id, title, status) values ((select id from public.courses where slug='political-economy-101'), 'Value', 'approved')$$,
+  'participant cannot add an approved term directly');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.wiki_terms') = 0, 'Ben cannot see Ana''s pending request');
+select t.as_user(:F);
+update public.wiki_terms set status = 'approved', decided_by = auth.uid();
+select t.as_user(:B);
+insert into public.wiki_revisions (term_id, body) select id, 'Surplus value is...' from public.wiki_terms;
+select t.ok(t.n('select * from public.wiki_revisions') = 1, 'anyone in the cohort edits an approved term');
+select t.as_user(:V);
+select t.ok(t.n('select * from public.wiki_revisions') = 1, 'visitor reads the wiki');
+select t.fails($$insert into public.wiki_revisions (term_id, body) select id, 'vandal' from public.wiki_terms$$,
+  'visitor cannot edit the wiki');
+
+------------------------------------------------------------------ drive grants and anonymous
+select t.as_user(:L);
+select t.fails('select * from public.drive_grants', 'even the lead cannot read Drive grants (server only)');
+reset role;
+set role anon;
+select t.fails('select * from public.courses', 'anonymous visitors get nothing');
+reset role;
+
+\echo 'ALL PRIVACY TESTS PASSED'

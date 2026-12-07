@@ -1,0 +1,15 @@
+name: Privacy tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  rls:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run migrations and privacy-rule tests on a local PostgreSQL
+        run: |
+          export PATH="$(ls -d /usr/lib/postgresql/*/bin | tail -1):$PATH"
+          bash scripts/test-local.sh | tee test-output.txt
+          grep -q 'ALL PRIVACY TESTS PASSED' test-output.txt

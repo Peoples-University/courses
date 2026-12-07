@@ -1,0 +1,6 @@
+# Supabase CLI settings. The hosted project's own settings (sign-in providers,
+# redirect URLs) are set in the Supabase dashboard; see docs/setup.md.
+project_id = "political-economy-101"
+
+[db]
+major_version = 17
