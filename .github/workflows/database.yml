@@ -35,5 +35,6 @@ jobs:
       - name: Apply migrations
         if: steps.check.outputs.ready == 'true'
         run: |
-          supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
-          supabase db push --password "$SUPABASE_DB_PASSWORD"
+          # The CLI reads the database password from SUPABASE_DB_PASSWORD.
+          supabase link --project-ref "$SUPABASE_PROJECT_REF"
+          supabase db push --linked --yes
