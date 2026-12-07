@@ -28,14 +28,17 @@ jobs:
           fi
       - uses: actions/checkout@v4
         if: steps.check.outputs.ready == 'true'
-      - uses: supabase/setup-cli@v1
+      # The CLI comes from npm, which avoids setup-cli's GitHub API lookup of
+      # the latest release (that lookup hits rate limits).
+      - uses: actions/setup-node@v4
         if: steps.check.outputs.ready == 'true'
         with:
-          version: latest
+          node-version: 22
       - name: Apply migrations
         if: steps.check.outputs.ready == 'true'
         run: |
-          supabase --version
+          SB="npx --yes supabase@^2"
+          $SB --version
           # The CLI reads the database password from SUPABASE_DB_PASSWORD.
-          supabase link --project-ref "$SUPABASE_PROJECT_REF"
-          supabase db push --linked --yes
+          $SB link --project-ref "$SUPABASE_PROJECT_REF"
+          $SB db push --linked --yes
