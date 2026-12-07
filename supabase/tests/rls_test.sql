@@ -300,6 +300,11 @@ select t.ok(t.n('select * from public.staff_content') = 1, 'lead sees staff cont
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);
 select t.fails('select * from public.drive_grants', 'even the lead cannot read Drive grants (server only)');
+select t.fails('select * from public.google_connection', 'even the lead cannot read the stored Google token (server only)');
+select t.fails($$insert into public.google_connection (course_id, refresh_token) values ((select id from public.courses where slug='political-economy-101'), 'x')$$,
+  'the lead cannot write the Google token directly (only the server can)');
+select t.as_user(:A);
+select t.fails('select * from public.google_connection', 'participant cannot read the stored Google token');
 reset role;
 set role anon;
 select t.fails('select * from public.courses', 'anonymous visitors get nothing');

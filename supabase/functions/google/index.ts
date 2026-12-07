@@ -1,0 +1,286 @@
+// Google Drive, Docs and Slides for the course app, without Claude connectors.
+//
+// The Course Lead connects a Google account once (Syllabus page > "Connect
+// Google Drive"). This function keeps that account's refresh token in
+// public.google_connection (server only) and uses it to:
+//   - serve course files from Drive (reading PDFs, video copies, slide decks
+//     exported as .pptx) to approved members of the course;
+//   - read and write the Course Syllabus Doc and slide speaker notes for staff.
+//
+// Members only ever reach files inside the course's Drive folders
+// (ALLOWED_FOLDERS), so the Lead's other files stay private.
+//
+// Secrets (Supabase dashboard > Edge Functions > Secrets):
+//   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET   the Google sign-in client
+// Supabase provides SUPABASE_URL, SUPABASE_ANON_KEY and
+// SUPABASE_SERVICE_ROLE_KEY itself.
+
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+
+const COURSE_SLUG = Deno.env.get('COURSE_SLUG') ?? 'political-economy-101';
+// "Political Economy 101" (the course's Drive folder) and the folder of video
+// parts. Anything inside these, at any depth, can be served to members.
+const ALLOWED_FOLDERS = (Deno.env.get('GOOGLE_ALLOWED_FOLDERS') ??
+  '1OV_43deqn9jcUiYB_DWxIk20lBZb3lA8,18oWiBNaVBlHT8R2fjxe6L0cZSVIcWfX9')
+  .split(',').map((s) => s.trim()).filter(Boolean);
+// The Course Syllabus Doc, which staff sync even if it sits outside those folders.
+const SYLLABUS_DOC = Deno.env.get('SYLLABUS_DOC') ?? '1xN0g1jsBZ5LbOV7r5FD6e5pZdSUlGKG9GvFeOuYN8Z0';
+const ORIGINS = new Set([
+  'https://peoples-university.github.io',
+  'http://localhost:8000', 'http://127.0.0.1:8000',
+]);
+export const SCOPES = [
+  'openid', 'email',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/documents',
+  'https://www.googleapis.com/auth/presentations',
+].join(' ');
+const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+const env = (k: string) => Deno.env.get(k) ?? '';
+// Newer projects may only have the new-style keys, passed as JSON objects.
+const newKey = (k: string) => { try { return JSON.parse(env(k)).default ?? ''; } catch { return ''; } };
+const serviceKey = () => env('SUPABASE_SERVICE_ROLE_KEY') || newKey('SUPABASE_SECRET_KEYS');
+const admin = () => createClient(env('SUPABASE_URL'), serviceKey(), { auth: { persistSession: false } });
+
+class Fail extends Error {
+  constructor(public code: string, public status = 400, msg?: string) { super(msg ?? code); }
+}
+
+function cors(req: Request): Record<string, string> {
+  const o = req.headers.get('origin') ?? '';
+  return {
+    'Access-Control-Allow-Origin': ORIGINS.has(o) ? o : 'https://peoples-university.github.io',
+    'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Expose-Headers': 'x-file-name, x-file-type',
+    'Vary': 'Origin',
+  };
+}
+const json = (req: Request, body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors(req), 'content-type': 'application/json' } });
+
+// ------------------------------------------------------------------ caller
+type Caller = { uid: string; course: string; role: string };
+async function caller(req: Request): Promise<Caller> {
+  const auth = req.headers.get('authorization') ?? '';
+  if (!auth.startsWith('Bearer ')) throw new Fail('signed_out', 401);
+  // Ask the database as the caller, so membership comes from the same
+  // privacy rules the app uses, not from anything the page says.
+  const sb: SupabaseClient = createClient(env('SUPABASE_URL'),
+    env('SUPABASE_ANON_KEY') || newKey('SUPABASE_PUBLISHABLE_KEYS') || (req.headers.get('apikey') ?? ''), {
+    global: { headers: { Authorization: auth } }, auth: { persistSession: false },
+  });
+  const { data: u, error: ue } = await sb.auth.getUser(auth.slice(7));
+  if (ue || !u?.user) throw new Fail('signed_out', 401);
+  const { data: c } = await sb.from('courses').select('id').eq('slug', COURSE_SLUG).maybeSingle();
+  if (!c) throw new Fail('not_member', 403);
+  const { data: role } = await sb.rpc('my_role', { c: c.id });
+  if (!role) throw new Fail('not_member', 403);
+  return { uid: u.user.id, course: c.id, role: String(role) };
+}
+const isStaff = (c: Caller) => c.role === 'facilitator' || c.role === 'lead';
+function need(c: Caller, what: 'staff' | 'lead') {
+  if (what === 'lead' ? c.role !== 'lead' : !isStaff(c)) throw new Fail('forbidden', 403);
+}
+
+// ------------------------------------------------------------------ Google token
+let TOKEN: { course: string; at: string; exp: number } | null = null;
+async function googleToken(course: string): Promise<string> {
+  if (TOKEN && TOKEN.course === course && TOKEN.exp > Date.now() + 60_000) return TOKEN.at;
+  const { data } = await admin().from('google_connection').select('refresh_token').eq('course_id', course).maybeSingle();
+  if (!data) throw new Fail('not_connected', 409);
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    body: new URLSearchParams({
+      client_id: env('GOOGLE_CLIENT_ID'), client_secret: env('GOOGLE_CLIENT_SECRET'),
+      refresh_token: data.refresh_token, grant_type: 'refresh_token',
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) {
+    if (j.error === 'invalid_grant') throw new Fail('needs_reconnect', 409);
+    throw new Fail('google_error', 502, j.error_description || j.error || 'token refresh failed');
+  }
+  TOKEN = { course, at: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 };
+  return TOKEN.at;
+}
+async function g(course: string, url: string, init: RequestInit = {}): Promise<Response> {
+  const at = await googleToken(course);
+  const r = await fetch(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${at}` } });
+  if (r.ok) return r;
+  const t = await r.text();
+  let msg = t.slice(0, 300);
+  try { msg = JSON.parse(t).error?.message ?? msg; } catch { /* plain text */ }
+  if (r.status === 404) throw new Fail('not_found', 404, msg);
+  if (r.status === 401) { TOKEN = null; throw new Fail('needs_reconnect', 409, msg); }
+  if (r.status === 403) throw new Fail(/insufficient|scope/i.test(msg) ? 'needs_reconnect' : 'google_forbidden', 403, msg);
+  throw new Fail('google_error', 502, msg);
+}
+const gj = async (course: string, url: string, init?: RequestInit) => (await g(course, url, init)).json();
+
+// ------------------------------------------------------------------ what members may open
+type Meta = { id: string; name: string; mimeType: string; parents?: string[]; size?: string };
+const DRIVE = 'https://www.googleapis.com/drive/v3/files/';
+const metaOf = (course: string, id: string): Promise<Meta> =>
+  gj(course, `${DRIVE}${encodeURIComponent(id)}?supportsAllDrives=true&fields=id,name,mimeType,parents,size`);
+const INSIDE = new Map<string, { ok: boolean; t: number }>();
+async function inCourseFolders(course: string, id: string, depth = 0): Promise<boolean> {
+  if (ALLOWED_FOLDERS.includes(id)) return true;
+  const hit = INSIDE.get(id);
+  if (hit && Date.now() - hit.t < 30 * 60_000) return hit.ok;
+  let ok = false;
+  if (depth < 12) {
+    const m = await metaOf(course, id).catch((e) => {
+      // a folder the account can't see just ends the walk; a broken connection is reported
+      if (e instanceof Fail && (e.code === 'not_found' || e.code === 'google_forbidden')) return null;
+      throw e;
+    });
+    for (const p of m?.parents ?? []) if (await inCourseFolders(course, p, depth + 1)) { ok = true; break; }
+  }
+  INSIDE.set(id, { ok, t: Date.now() });
+  return ok;
+}
+async function mayOpen(c: Caller, id: string, docOk = false) {
+  if (docOk && id === SYLLABUS_DOC) return;
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Fail('bad_id');
+  if (!(await inCourseFolders(c.course, id))) throw new Fail('not_allowed', 403);
+}
+
+// ------------------------------------------------------------------ actions
+async function handle(req: Request, c: Caller, b: Record<string, any>): Promise<Response> {
+  switch (b.action) {
+    case 'status': {
+      const { data } = await admin().from('google_connection').select('email,connected_at').eq('course_id', c.course).maybeSingle();
+      return json(req, {
+        connected: !!data, client_id: env('GOOGLE_CLIENT_ID'), scopes: SCOPES,
+        ...(data && isStaff(c) ? { email: data.email, connected_at: data.connected_at } : {}),
+      });
+    }
+    case 'connect': {
+      need(c, 'lead');
+      // Codes from Google's pop-up are exchanged with redirect_uri "postmessage";
+      // fall back to the page's origin if Google expects that instead.
+      const exchange = (redirect_uri: string) => fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        body: new URLSearchParams({
+          code: String(b.code ?? ''), client_id: env('GOOGLE_CLIENT_ID'), client_secret: env('GOOGLE_CLIENT_SECRET'),
+          redirect_uri, grant_type: 'authorization_code',
+        }),
+      });
+      let r = await exchange('postmessage');
+      let j = await r.json().catch(() => ({}));
+      const origin = req.headers.get('origin') ?? '';
+      if (!r.ok && j.error === 'redirect_uri_mismatch' && ORIGINS.has(origin)) {
+        r = await exchange(origin);
+        j = await r.json().catch(() => ({}));
+      }
+      if (!r.ok) throw new Fail('google_error', 502, j.error_description || j.error || 'code exchange failed');
+      const granted = String(j.scope ?? '');
+      const missing = SCOPES.split(' ').filter((s) => s.startsWith('https://') && !granted.includes(s));
+      if (missing.length) throw new Fail('missing_scopes', 400, missing.map((s) => s.split('/').pop()).join(', '));
+      let email: string | null = null;
+      try { email = JSON.parse(atob(String(j.id_token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email ?? null; } catch { /* no id token */ }
+      const db = admin();
+      let refresh = j.refresh_token as string | undefined;
+      if (!refresh) {
+        // Google sends a refresh token only the first time an account agrees.
+        const { data } = await db.from('google_connection').select('refresh_token,email').eq('course_id', c.course).maybeSingle();
+        if (data && data.email === email) refresh = data.refresh_token;
+      }
+      if (!refresh) throw new Fail('no_refresh_token', 400);
+      const { error } = await db.from('google_connection').upsert({
+        course_id: c.course, refresh_token: refresh, email, scopes: granted, connected_by: c.uid, connected_at: new Date().toISOString(),
+      });
+      if (error) throw new Fail('db_error', 500, error.message);
+      TOKEN = null; INSIDE.clear();
+      return json(req, { connected: true, email });
+    }
+    case 'disconnect': {
+      need(c, 'lead');
+      const db = admin();
+      const { data } = await db.from('google_connection').select('refresh_token').eq('course_id', c.course).maybeSingle();
+      if (data) await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(data.refresh_token), { method: 'POST' }).catch(() => {});
+      await db.from('google_connection').delete().eq('course_id', c.course);
+      TOKEN = null; INSIDE.clear();
+      return json(req, { connected: false });
+    }
+    case 'file': {
+      // Any approved member: a file in the course's Drive folders. Google
+      // Slides decks come back as .pptx (export: "pptx").
+      const id = String(b.id ?? '');
+      await mayOpen(c, id);
+      const m = await metaOf(c.course, id);
+      let r: Response, type = m.mimeType, name = m.name;
+      if (m.mimeType === 'application/vnd.google-apps.presentation') {
+        r = await g(c.course, `${DRIVE}${encodeURIComponent(id)}/export?mimeType=${encodeURIComponent(PPTX)}`);
+        type = PPTX; name += '.pptx';
+      } else if (m.mimeType.startsWith('application/vnd.google-apps.')) {
+        throw new Fail('not_a_file', 400);
+      } else {
+        r = await g(c.course, `${DRIVE}${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`);
+      }
+      return new Response(r.body, {
+        headers: {
+          ...cors(req), 'content-type': type, 'x-file-type': type,
+          'x-file-name': encodeURIComponent(name), 'cache-control': 'private, max-age=3600',
+          ...(r.headers.get('content-length') ? { 'content-length': r.headers.get('content-length')! } : {}),
+        },
+      });
+    }
+    case 'meta': {
+      need(c, 'staff');
+      const id = String(b.id ?? '');
+      await mayOpen(c, id);
+      const m = await metaOf(c.course, id);
+      return json(req, { id: m.id, name: m.name, mimeType: m.mimeType });
+    }
+    case 'doc_get': {
+      need(c, 'staff');
+      const id = String(b.id ?? '');
+      await mayOpen(c, id, true);
+      return json(req, await gj(c.course, `https://docs.googleapis.com/v1/documents/${encodeURIComponent(id)}?includeTabsContent=true`));
+    }
+    case 'doc_update': {
+      need(c, 'staff');
+      const id = String(b.id ?? '');
+      await mayOpen(c, id, true);
+      return json(req, await gj(c.course, `https://docs.googleapis.com/v1/documents/${encodeURIComponent(id)}:batchUpdate`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ requests: b.requests ?? [], ...(b.writeControl ? { writeControl: b.writeControl } : {}) }),
+      }));
+    }
+    case 'slides_get': {
+      need(c, 'staff');
+      const id = String(b.id ?? '');
+      await mayOpen(c, id);
+      const f = Array.isArray(b.fields) ? b.fields.join(',') : String(b.fields ?? '');
+      return json(req, await gj(c.course, `https://slides.googleapis.com/v1/presentations/${encodeURIComponent(id)}${f ? '?fields=' + encodeURIComponent(f) : ''}`));
+    }
+    case 'slides_update': {
+      need(c, 'staff');
+      const id = String(b.id ?? '');
+      await mayOpen(c, id);
+      return json(req, await gj(c.course, `https://slides.googleapis.com/v1/presentations/${encodeURIComponent(id)}:batchUpdate`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ requests: b.requests ?? [] }),
+      }));
+    }
+    default:
+      throw new Fail('unknown_action');
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors(req) });
+  if (req.method !== 'POST') return json(req, { error: 'method_not_allowed' }, 405);
+  try {
+    const b = await req.json().catch(() => ({}));
+    const c = await caller(req);
+    return await handle(req, c, b);
+  } catch (e) {
+    if (e instanceof Fail) return json(req, { error: e.code, message: e.message }, e.status);
+    console.error(e);
+    return json(req, { error: 'server_error', message: String((e as Error)?.message ?? e) }, 500);
+  }
+});
