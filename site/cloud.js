@@ -174,7 +174,9 @@ async function loadAll(uid) {
       S.anns = [...(S.anns || []).filter(a => a.set !== FAC_SET), ...(shared.anns || [])];
       BASE.set('week:' + k, JSON.stringify(sharedOfWeek(S)));
     }
-    if (Object.keys(S).length) STORE.set(k, JSON.stringify(S));
+    // A copy saved without the week's settings (by the first version of this
+    // file) can't be opened; let the app start that week afresh.
+    if (Object.keys(S).length && S.states) STORE.set(k, JSON.stringify(S));
   }
 
   for (const k of PERSONAL_KEYS) if (U[k] != null) STORE.set(k, typeof U[k] === 'string' ? U[k] : JSON.stringify(U[k]));
@@ -234,10 +236,10 @@ async function save(k) {
       await upsert('staff_content', { course_id: course.id, key: k, data: rest }, 'course_id,key');
     }
   } else if (isWeekKey(k)) {
-    const personal = { ...val };
-    for (const f of WEEK_SHARED) delete personal[f];
-    personal.sets = (val.sets || []).filter(s => s.id !== FAC_SET);
-    personal.anns = (val.anns || []).filter(a => a.set !== FAC_SET);
+    // Keep a full personal copy (the week's shared settings included, as a
+    // fallback); the shared copy wins on load. Facilitator notes live only in
+    // the shared copy.
+    const personal = { ...val, anns: (val.anns || []).filter(a => a.set !== FAC_SET) };
     await upsert('user_state', userRow(k, personal), 'course_id,user_id,key');
     if (isStaff()) await saveShared('week:' + k, sharedOfWeek(val));
   } else if (isTextKey(k)) {
