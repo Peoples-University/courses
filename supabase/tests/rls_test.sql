@@ -388,6 +388,9 @@ select count(*) >= 0 as service_role_reads_google_connection from public.google_
 insert into public.google_connection (course_id, refresh_token) values (:'course_id', 'x');
 delete from public.google_connection;
 \echo '  ok: the server (service role) can read and write the stored Google token'
+select count(*) >= 0 as service_role_reads_tts_chunks from public.tts_chunks;
+update public.tts_chunks set status = 'done', done_at = now() where status = 'pending';
+\echo '  ok: the server (service role) can read waiting voice pieces and mark them made'
 reset role;
 set role authenticated;
 reset role;
