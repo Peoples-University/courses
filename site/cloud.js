@@ -18,8 +18,14 @@
 const CFG = {
   url: 'https://eubjcsknvlzgyyyvwwks.supabase.co',
   key: 'sb_publishable_wROWBG-8bgGgkhJBuU7F5g_Vd5GOb_s',   // public by design
-  course: 'political-economy-101',
 };
+// Which course this page shows: ?course=<link name>. Without one, the page
+// lists your courses (or opens your only one). The choice survives the trip
+// through Google or the email sign-in link.
+const NEXT_KEY = 'pup-course-next';
+const SITE_NAME = "People's University Courses";
+const urlCourse = () => (new URLSearchParams(location.search).get('course') || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
+const courseUrl = slug => location.origin + location.pathname + (slug ? '?course=' + encodeURIComponent(slug) : '');
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l', visitor: 'v' };
 const ROLE_NAME = { participant: 'Participant', facilitator: 'Facilitator', lead: 'Course Lead', visitor: 'Visitor' };
@@ -73,6 +79,13 @@ function addStyles() {
   #cloudScreen .cs-or{text-align:center;margin:14px 0;color:#666}
   #cloudScreen .cs-wide{width:100%}
   #cloudScreen .cs-msg{min-height:1.4em;color:#235e92}
+  #cloudScreen .cs-box{max-height:calc(100vh - 40px);overflow:auto}
+  #cloudScreen .cs-h2{font-size:1.05rem;margin:18px 0 6px}
+  #cloudScreen .cs-list{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:6px}
+  #cloudScreen .cs-list li{display:flex;justify-content:space-between;gap:10px;align-items:baseline;border-bottom:1px solid #ddd;padding:6px 0}
+  #cloudScreen .cs-list small,#cloudScreen label small,#cloudScreen .cs-note{color:#5e5a55;font-size:.88rem}
+  #cloudScreen label{display:block;font-weight:600;margin-top:6px}
+  #cloudScreen select,#cloudScreen textarea{width:100%;box-sizing:border-box;padding:9px;margin:6px 0 10px;font:inherit}
   .proto,[aria-label="View as"],#instBox{display:none!important}
   #acct{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.9rem}
   #acct button{font:inherit;padding:4px 10px;cursor:pointer}
@@ -135,38 +148,41 @@ const here = () => location.origin + location.pathname;
 
 function showSignIn(msg) {
   screen(`
-    <h1>Political Economy 101</h1>
-    <p>People's University. Sign in to read, annotate and save your work.</p>
+    <h1>${esc(SITE_NAME)}</h1>
+    <p>Sign in to read, annotate and save your work.</p>
     <button class="cs-wide" id="csGoogle">Sign in with Google</button>
     <div class="cs-or">or</div>
     <label for="csEmail">Email me a sign-in link</label>
     <input id="csEmail" type="email" autocomplete="email" placeholder="you@example.org">
     <button class="cs-wide" id="csSend">Send link</button>
     <p class="cs-msg" id="csMsg">${esc(msg || '')}</p>`);
-  $('#csGoogle').onclick = () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here() } });
+  const remember = () => { try { const c = urlCourse(); if (c) localStorage.setItem(NEXT_KEY, c); } catch (e) { /* private mode */ } };
+  $('#csGoogle').onclick = () => remember() || sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here() } });
   $('#csSend').onclick = async () => {
     const email = $('#csEmail').value.trim();
     if (!email) return;
     $('#csMsg').textContent = 'Sending…';
+    remember();
     const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: here() } });
     $('#csMsg').textContent = error ? 'Could not send the link: ' + error.message : 'Check your email for the sign-in link.';
   };
 }
 
-function showWaiting(status, email) {
+function showWaiting(status, email, title) {
   const text = status === 'declined'
     ? 'Your request to join was declined. If you think this is a mistake, contact People\'s University.'
     : 'Thanks for signing in. The Course Lead will approve your place in the course, and then this page will open. You can close it and come back later.';
-  screen(`<h1>Political Economy 101</h1><p>${esc(text)}</p>
+  screen(`<h1>${esc(title || SITE_NAME)}</h1><p>${esc(text)}</p>
     <p class="cs-msg">Signed in as ${esc(email)}</p>
-    <button id="csCheck">Check again</button> <button id="csOut">Sign out</button>`);
+    <button id="csCheck">Check again</button> <button id="csAll">All courses</button> <button id="csOut">Sign out</button>`);
+  $('#csAll').onclick = () => { location.href = courseUrl(''); };
   $('#csCheck').onclick = () => location.reload();
   $('#csOut').onclick = signOut;
 }
 
 async function signOut() {
   await sb.auth.signOut();
-  location.href = here();
+  location.href = courseUrl(urlCourse());
 }
 
 // ---------------------------------------------------------------- loading
@@ -187,7 +203,7 @@ async function loadAll(uid) {
     const g = { ...(C['pup-proto-global'] || {}) };
     // The shared copy has no current week; use this person's, or Week 3 (the
     // app's default) if they haven't opened one yet.
-    g.cur = Number.isInteger(U['cur']) ? U['cur'] : 2;
+    g.cur = Number.isInteger(U['cur']) ? U['cur'] : (g.blank ? 0 : 2);
     if (g.weeks && g.cur >= g.weeks.length) g.cur = 0;
     if (C['pup-proto-global']) STORE.set('pup-proto-global', JSON.stringify(g));
   }
@@ -330,6 +346,12 @@ async function save(k) {
     const { cur, ...rest } = val;
     if (cur != null) await upsert('user_state', userRow('cur', cur), 'course_id,user_id,key');
     if (isStaff()) await saveShared(k, rest);
+    // A renamed course shows its new name in everyone's course list too.
+    const t = String(rest.title || '').trim();
+    if (isLead() && t && t !== course.title) {
+      const { error } = await sb.from('courses').update({ title: t }).eq('id', course.id);
+      if (!error) { course.title = t; document.title = t; }
+    }
   } else if (SHARED_KEYS.has(k)) {
     if (isStaff()) await saveShared(k, val);
   } else if (STAFF_KEYS.has(k)) {
@@ -452,6 +474,7 @@ function acctMenu(email) {
   menu.hidden = true;
   menu.innerHTML = `<div class="am-who"><b>${esc(me.display_name || email)}</b><small>${esc(ROLE_NAME[me.role])}</small></div>
     <button id="amProfile" class="am-item">Your profile</button>
+    <button id="amCourses" class="am-item">All courses</button>
     <div class="am-sec" id="amTheme"><span class="am-lbl">View</span></div>
     <button id="amOut" class="am-item">Sign out</button>`;
   wrap.appendChild(menu);
@@ -473,6 +496,7 @@ function acctMenu(email) {
     L[(i + (e.key === 'ArrowDown' ? 1 : L.length - 1)) % L.length].focus();
   });
   $('#amProfile').onclick = () => { open(false); openProfile(email); };
+  $('#amCourses').onclick = () => { location.href = courseUrl(''); };
   $('#amOut').onclick = signOut;
 }
 function refreshPic(email) {
@@ -633,6 +657,119 @@ async function openPeople() {
   };
 }
 
+// ---------------------------------------------------------------- courses page
+// Shown when the link names no course: your courses, and for Site Admins every
+// course, a form to create one and the list of Site Admins.
+const STATUS_NAME = { pending: 'Waiting for approval', declined: 'Declined', approved: '' };
+async function showCourses(user, note) {
+  const { data: list, error } = await sb.rpc('my_courses');
+  if (error) throw error;
+  const admin = (await sb.rpc('is_site_admin')).data === true;
+  const mine = list.filter(c => c.status);
+  // Only one course and nothing else to do here: open it.
+  if (!note && !admin && mine.length === 1 && mine[0].status === 'approved') {
+    location.replace(courseUrl(mine[0].slug));
+    return;
+  }
+  const row = c => `<li><a href="${esc(courseUrl(c.slug))}">${esc(c.title)}</a>
+      <small>${c.status ? esc(STATUS_NAME[c.status] || ROLE_NAME[c.role] || '') : 'Not a member'}</small></li>`;
+  const others = list.filter(c => !c.status);
+  screen(`<h1>${esc(SITE_NAME)}</h1>
+    ${note ? `<p class="cs-msg">${esc(note)}</p>` : ''}
+    <h2 class="cs-h2">Your courses</h2>
+    ${mine.length ? `<ul class="cs-list">${mine.map(row).join('')}</ul>`
+      : '<p>You’re not in a course yet. Ask a Course Lead for their course’s link: opening it asks to join.</p>'}
+    ${admin && others.length ? `<h2 class="cs-h2">Other courses</h2><ul class="cs-list">${others.map(row).join('')}</ul>` : ''}
+    ${admin ? `<button class="cs-wide" id="csNew">New course</button> <button class="cs-wide" id="csAdmins" style="margin-top:8px">Site Admins</button>` : ''}
+    <p class="cs-msg">Signed in as ${esc(user.email)}</p>
+    <button id="csOut">Sign out</button>`);
+  $('#csOut').onclick = signOut;
+  if (admin) {
+    $('#csNew').onclick = () => newCourseForm(user, list);
+    $('#csAdmins').onclick = () => siteAdmins(user);
+  }
+}
+
+const slugify = t => String(t).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+const driveId = v => {
+  v = String(v || '').trim();
+  const m = v.match(/\/(?:d|folders)\/([A-Za-z0-9_-]{10,})/) || v.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+  return m ? m[1] : (/^[A-Za-z0-9_-]{10,}$/.test(v) ? v : '');
+};
+
+function newCourseForm(user, list) {
+  screen(`<h1>New course</h1>
+    <label for="ncTitle">Title</label><input id="ncTitle" placeholder="e.g. Imperialism 101">
+    <label for="ncSlug">Link name <small>(the end of the course’s link)</small></label><input id="ncSlug" placeholder="imperialism-101">
+    <p class="cs-note" id="ncLink"></p>
+    <label for="ncLead">Course Lead’s email</label><input id="ncLead" type="email" placeholder="lead@example.org" value="${esc(user.email)}">
+    <label for="ncStart">Start with</label>
+    <select id="ncStart"><option value="">Blank weeks</option>${list.map(c => `<option value="${esc(c.slug)}">A copy of ${esc(c.title)}</option>`).join('')}</select>
+    <div id="ncWeeksRow"><label for="ncWeeks">Number of weeks</label><input id="ncWeeks" type="number" min="1" max="52" value="12"></div>
+    <p class="cs-note" id="ncCopyNote" hidden>The copy gets that course’s weeks, readings, reading texts, quizzes, practice problems and Facilitator notes. Nobody’s personal work, the wiki or the class list is copied. Every week but the first starts locked.</p>
+    <label for="ncFolders">Google Drive folders <small>(one link per line; members can open files inside them)</small></label>
+    <textarea id="ncFolders" rows="2"></textarea>
+    <label for="ncDoc">Course Syllabus Google Doc <small>(optional, can be added later)</small></label><input id="ncDoc" placeholder="https://docs.google.com/document/d/…/edit">
+    <p class="cs-msg" id="ncMsg"></p>
+    <button id="ncMake">Create course</button> <button id="ncBack">Back</button>`);
+  let touched = false;
+  const link = () => { $('#ncLink').textContent = $('#ncSlug').value ? 'Link: ' + courseUrl($('#ncSlug').value) : ''; };
+  $('#ncTitle').oninput = () => { if (!touched) $('#ncSlug').value = slugify($('#ncTitle').value); link(); };
+  $('#ncSlug').oninput = () => { touched = true; link(); };
+  $('#ncStart').onchange = () => { const copy = !!$('#ncStart').value; $('#ncWeeksRow').hidden = copy; $('#ncCopyNote').hidden = !copy; };
+  $('#ncBack').onclick = () => showCourses(user);
+  $('#ncMake').onclick = async () => {
+    const lines = $('#ncFolders').value.split(/\n+/).map(x => x.trim()).filter(Boolean);
+    const bad = lines.find(x => !driveId(x));
+    if (bad) { $('#ncMsg').textContent = 'This isn’t a Drive folder link: ' + bad; return; }
+    const doc = $('#ncDoc').value.trim();
+    if (doc && !driveId(doc)) { $('#ncMsg').textContent = 'That isn’t a Google Doc link.'; return; }
+    $('#ncMake').disabled = true;
+    $('#ncMsg').textContent = 'Creating…';
+    const { data, error } = await sb.rpc('create_course', {
+      p_title: $('#ncTitle').value, p_slug: $('#ncSlug').value, p_lead_email: $('#ncLead').value,
+      p_drive_folders: [...new Set(lines.map(driveId))], p_syllabus_doc: doc ? driveId(doc) : null,
+      p_weeks: +$('#ncWeeks').value || 12, p_copy_from: $('#ncStart').value || null,
+    });
+    $('#ncMake').disabled = false;
+    if (error) { $('#ncMsg').textContent = error.message; return; }
+    const lead = $('#ncLead').value.trim().toLowerCase();
+    screen(`<h1>${esc($('#ncTitle').value)}</h1>
+      <p>The course is ready. Its link is:</p>
+      <p><a href="${esc(courseUrl(data))}">${esc(courseUrl(data))}</a></p>
+      <p>${lead === String(user.email).toLowerCase() ? 'You’re its Course Lead.' : esc(lead) + ' becomes its Course Lead the first time they sign in with that email.'}
+      Share the link with participants and Facilitators: opening it asks to join, and the Course Lead approves them under People.</p>
+      <p>The Course Lead then connects Google Drive on the course’s Syllabus page.</p>
+      <button id="ncOpen">Open the course</button> <button id="ncAll">All courses</button>`);
+    $('#ncOpen').onclick = () => { location.href = courseUrl(data); };
+    $('#ncAll').onclick = () => showCourses(user);
+  };
+}
+
+async function siteAdmins(user) {
+  const { data, error } = await sb.from('site_admins').select('email,added_at').order('added_at');
+  if (error) throw error;
+  const myEmail = String(user.email).toLowerCase();
+  screen(`<h1>Site Admins</h1>
+    <p>Site Admins can create courses and see every course here. They don’t join a course or see its work unless they’re also in it.</p>
+    <ul class="cs-list">${data.map(a => `<li>${esc(a.email)} ${a.email === myEmail ? '<small>(you)</small>' : `<button data-rm="${esc(a.email)}">Remove</button>`}</li>`).join('')}</ul>
+    <label for="saEmail">Add a Site Admin by email</label><input id="saEmail" type="email">
+    <p class="cs-msg" id="saMsg"></p>
+    <button id="saAdd">Add</button> <button id="saBack">Back</button>`);
+  $('#saBack').onclick = () => showCourses(user);
+  document.querySelectorAll('#cloudScreen [data-rm]').forEach(b => b.onclick = async () => {
+    const { error } = await sb.from('site_admins').delete().eq('email', b.dataset.rm);
+    if (error) $('#saMsg').textContent = error.message; else siteAdmins(user);
+  });
+  $('#saAdd').onclick = async () => {
+    const email = $('#saEmail').value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $('#saMsg').textContent = 'Enter an email address.'; return; }
+    const { error } = await sb.from('site_admins').insert({ email, added_by: user.id });
+    if (error) $('#saMsg').textContent = error.message; else siteAdmins(user);
+  };
+}
+
 // ---------------------------------------------------------------- start
 async function start() {
   addStyles();
@@ -645,13 +782,23 @@ async function start() {
   if (!session) return showSignIn();
   const user = session.user;
 
-  const { data: status, error: joinErr } = await sb.rpc('join_course', { course_slug: CFG.course });
-  if (joinErr) return showSignIn('Something went wrong: ' + joinErr.message);
-  if (status !== 'approved') return showWaiting(status, user.email);
+  // Which course? The link's ?course=, else the one chosen before signing in.
+  let slug = urlCourse();
+  if (!slug) {
+    try { slug = localStorage.getItem(NEXT_KEY) || ''; localStorage.removeItem(NEXT_KEY); } catch (e) { /* private mode */ }
+    if (slug) history.replaceState(null, '', courseUrl(slug));
+  }
+  if (!slug) return showCourses(user);
 
-  const c = await sb.from('courses').select('id,slug,title').eq('slug', CFG.course).single();
+  const c = await sb.from('courses').select('id,slug,title').eq('slug', slug).maybeSingle();
   if (c.error) throw c.error;
+  if (!c.data) return showCourses(user, 'There’s no course at that link. Check the link, or pick a course below.');
   course = c.data;
+  document.title = course.title;
+  const { data: status, error: joinErr } = await sb.rpc('join_course', { course_slug: slug });
+  if (joinErr) return showSignIn('Something went wrong: ' + joinErr.message);
+  if (status !== 'approved') return showWaiting(status, user.email, course.title);
+
   const m = await sb.from('course_members').select('user_id,role,status,tag').eq('course_id', course.id).eq('status', 'approved');
   if (m.error) throw m.error;
   const ids = m.data.map(x => x.user_id);
@@ -659,9 +806,26 @@ async function start() {
   const prof = Object.fromEntries((p.data || []).map(x => [x.id, x]));
   members = m.data.map(x => ({ ...x, display_name: prof[x.user_id]?.display_name || '', avatar_url: prof[x.user_id]?.avatar_url || null }));
   me = members.find(x => x.user_id === user.id);
-  if (!me) return showWaiting('pending', user.email);
+  if (!me) return showWaiting('pending', user.email, course.title);
+  // The course's Drive folders and Syllabus Doc (staff only; the server
+  // function checks them again for every file).
+  let settings = null;
+  if (isStaff()) {
+    const st = await sb.from('course_settings').select('drive_folders,syllabus_doc').eq('course_id', course.id).maybeSingle();
+    settings = st.data || { drive_folders: [], syllabus_doc: null };
+  }
   // Read-only handles for google.js (Drive, Docs and Slides through the course's server function).
-  window.pupCloud = { get sb() { return sb; }, get me() { return me; }, get course() { return course; } };
+  window.pupCloud = {
+    get sb() { return sb; }, get me() { return me; }, get course() { return course; },
+    get settings() { return settings; },
+    // Course Lead: change the course's Drive folders and Syllabus Doc.
+    async saveSettings(v) {
+      const row = { course_id: course.id, drive_folders: v.drive_folders || [], syllabus_doc: v.syllabus_doc || null };
+      const { error } = await sb.from('course_settings').upsert(row, { onConflict: 'course_id' });
+      if (error) throw error;
+      settings = { drive_folders: row.drive_folders, syllabus_doc: row.syllabus_doc };
+    },
+  };
   // Natural voices made ahead for each reading (see app.js ckSync and
   // .github/workflows/tts.yml): download a piece, check which are made, and
   // (staff) ask the server to make missing ones.
@@ -728,7 +892,7 @@ async function start() {
 
 start().catch(err => {
   console.error(err);
-  screen(`<h1>Political Economy 101</h1><p>The course couldn't load: ${esc(err.message || err)}</p>
+  screen(`<h1>${esc(course ? course.title : SITE_NAME)}</h1><p>The course couldn't load: ${esc(err.message || err)}</p>
     <button onclick="location.reload()">Try again</button>`);
 });
 })();

@@ -23,7 +23,7 @@ async function post(body) {
     r = await fetch(FN, {
       method: 'POST',
       headers: { 'content-type': 'application/json', apikey: KEY, authorization: 'Bearer ' + await token() },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ course: window.pupCloud && window.pupCloud.course ? window.pupCloud.course.slug : undefined, ...body }),
     });
   } catch (e) {
     if (e && e.code) throw e;
@@ -94,6 +94,10 @@ async function connect() {
 async function disconnect() { const j = await call('disconnect'); ST = null; return j; }
 
 // ---------------------------------------------------------------- messages
+const folderName = () => {
+  const t = window.pupCloud && window.pupCloud.course && window.pupCloud.course.title;
+  return t ? 'the “' + t + '” course’s Drive folders' : 'the course’s Drive folders';
+};
 const lead = () => window.pupCloud && window.pupCloud.me && window.pupCloud.me.role === 'lead';
 function explain(e) {
   const c = e && e.code;
@@ -101,7 +105,7 @@ function explain(e) {
   switch (c) {
     case 'not_connected': return 'The course’s Google Drive isn’t connected yet. ' + fix;
     case 'needs_reconnect': return 'The course’s Google connection has expired or lost access. ' + (lead() ? 'Reconnect it on the Syllabus page, under Google Drive.' : 'Ask the Course Lead to reconnect it on the Syllabus page.');
-    case 'not_allowed': return 'This file isn’t in the course’s “Political Economy 101” Drive folder, so it can’t be shown here. Move it into that folder in Drive.';
+    case 'not_allowed': return 'This file isn’t in ' + folderName() + ', so it can’t be shown here. Move it into that folder in Drive' + (lead() ? ', or add its folder under Course settings on the Syllabus page.' : '.');
     case 'not_found': return 'Google Drive couldn’t find this file, or the connected Google account can’t open it.';
     case 'google_forbidden': return 'The connected Google account can’t open this file. Share it with that account in Drive.';
     case 'forbidden': return 'Only staff can do this.';
@@ -110,7 +114,7 @@ function explain(e) {
     case 'offline': return 'The course’s Google service couldn’t be reached. Check your connection and try again.';
     case 'cancelled': return 'Google sign-in was closed before it finished.';
     case 'missing_scopes': return 'Google didn’t grant all the access the course needs (' + (e.message || '') + '). Connect again and tick every box.';
-    case 'no_refresh_token': return 'Google didn’t send a lasting key. Remove “Political Economy 101” at myaccount.google.com/connections, then connect again.';
+    case 'no_refresh_token': return 'Google didn’t send a lasting key. Remove this app’s access at myaccount.google.com/connections, then connect again.';
     case 'not_a_file': return 'That Drive item is a Google Doc or Sheet, not a file the app can open.';
     default: return 'Google Drive didn’t answer as expected' + (e && e.message && e.message !== c ? ': ' + e.message : '.');
   }
