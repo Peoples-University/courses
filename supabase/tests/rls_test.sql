@@ -60,7 +60,7 @@ from public.courses c,
           ('00000000-0000-0000-0000-00000000000f','facilitator','JM'),
           ('00000000-0000-0000-0000-0000000000a1','participant',null),
           ('00000000-0000-0000-0000-0000000000b1','participant',null),
-          ('00000000-0000-0000-0000-0000000000c1','visitor',null)) m(u, r, tag)
+          ('00000000-0000-0000-0000-0000000000c1','participant',null)) m(u, r, tag)
 where c.slug = 'political-economy-101';
 
 \set L   '''00000000-0000-0000-0000-00000000000a'''
@@ -97,7 +97,7 @@ select t.ok(t.n('select * from public.annotations') = 0, 'facilitator cannot see
 select t.as_user(:L);
 select t.ok(t.n('select * from public.annotations') = 1, 'Course Lead can see Ana''s annotation');
 select t.as_user(:V);
-select t.ok(t.n('select * from public.annotations') = 0, 'visitor cannot see Ana''s private annotation');
+select t.ok(t.n('select * from public.annotations') = 0, 'another participant (Vi) cannot see Ana''s private annotation');
 select t.as_user(:O);
 select t.ok(t.n('select * from public.annotations') = 0, 'outsider cannot see Ana''s annotation');
 
@@ -119,9 +119,7 @@ insert into public.annotation_sets (course_id, name, is_facilitator_set) values 
 insert into public.annotations (set_id, course_id, reading_key, kind, anchor, body)
 select id, :C, 's3:r1', 'comment', '{}', 'for everyone' from public.annotation_sets where is_facilitator_set;
 select t.as_user(:V);
-select t.ok(t.n('select * from public.annotations') = 1, 'visitor sees the facilitator set only');
-select t.fails($$insert into public.annotation_sets (course_id, name) values ((select id from public.courses where slug='political-economy-101'), 'mine')$$,
-  'visitor cannot make an annotation set');
+select t.ok(t.n('select * from public.annotations') = 1, 'Vi sees only the facilitator set (Ana shared hers with Ben and the facilitators)');
 select t.as_user(:A);
 select t.fails($$insert into public.annotation_sets (course_id, name, is_facilitator_set) values ((select id from public.courses where slug='political-economy-101'), 'fake', true)$$,
   'participant cannot make a facilitator set');
@@ -134,7 +132,7 @@ select t.as_user(:F);
 insert into public.class_list (course_id, name, email, phone, access_needs, dietary)
 values (:C, 'Ana', 'ana@example.org', '555', 'large print', 'vegan');
 insert into public.evaluations (course_id, subject_name, body) values (:C, 'Ana', 'strong contributions');
-select t.ok(t.n('select * from public.class_list') = 3, 'facilitator sees the Class List (two approved participants plus one typed row)');
+select t.ok(t.n('select * from public.class_list') = 4, 'facilitator sees the Class List (three approved participants plus one typed row)');
 select t.as_user(:A);
 select t.ok(t.n('select * from public.class_list') = 1, 'participant sees only her own Class List row');
 select t.ok(t.n('select * from public.class_list where user_id is distinct from ' || quote_literal(:A)) = 0,
@@ -143,7 +141,7 @@ select t.ok(t.n('select * from public.evaluations') = 0, 'participant cannot see
 select t.fails($$insert into public.class_list (course_id, name) values ((select id from public.courses where slug='political-economy-101'), 'x')$$,
   'participant cannot add to the Class List');
 select t.as_user(:V);
-select t.ok(t.n('select * from public.class_list') = 0, 'visitor cannot see the Class List');
+select t.ok(t.n('select * from public.class_list') = 1, 'Vi sees only her own Class List row');
 select t.as_user(:B);
 select t.ok(t.changed($q$update public.class_list set dietary = 'changed by Ben' where user_id <> auth.uid() or user_id is null$q$) = 0,
   'Ben cannot change anyone else''s Class List row');
@@ -176,10 +174,14 @@ select t.fails($$insert into public.invitations (course_id, email, role) values 
 
 ------------------------------------------------------------------ joining
 select t.as_user(:L);
-insert into public.invitations (course_id, email, role) values (:C, 'guest@example.org', 'visitor');
+select t.fails($$insert into public.invitations (course_id, email, role) values ((select id from public.courses where slug='political-economy-101'), 'someone@example.org', 'visitor')$$,
+  'the Visitor role is gone: nobody can be invited as a visitor');
+select t.fails($$update public.course_members set role = 'visitor' where user_id = '00000000-0000-0000-0000-0000000000c1'$$,
+  'the Visitor role is gone: no member can be made a visitor');
+insert into public.invitations (course_id, email, role) values (:C, 'guest@example.org', 'participant');
 select t.as_user(:G);
-select t.ok(public.join_course('political-economy-101') = 'approved', 'invited guest joins straight away');
-select t.ok(public.my_role(:C) = 'visitor', 'invited guest gets the visitor role');
+select t.ok(public.join_course('political-economy-101') = 'approved', 'invited person joins straight away');
+select t.ok(public.my_role(:C) = 'participant', 'invited person gets the role they were invited with');
 select t.as_user(:O);
 select t.ok(public.join_course('political-economy-101') = 'pending', 'uninvited person waits for approval');
 select t.ok(t.n('select * from public.course_content') = 0, 'pending person sees no course content');
@@ -210,11 +212,6 @@ select t.ok((select auto_score from public.quiz_attempts) is null, 'participant 
 update public.quiz_attempts set answers = '{"mcq":{"q1":"b","q2":"a"}}';
 select t.ok(public.submit_quiz((select id from public.quiz_attempts)) = 3, 'quiz is scored against the hidden key');
 select t.ok(t.changed($q$update public.quiz_attempts set answers = '{}'$q$) = 0, 'submitted quiz cannot be changed');
-select t.as_user(:V);
-select t.fails($$insert into public.quiz_attempts (course_id, week_key) values ((select id from public.courses where slug='political-economy-101'), 's3')$$,
-  'visitor cannot take the quiz');
-select t.fails($$insert into public.practice_answers (course_id, week_key, item_id, answer) values ((select id from public.courses where slug='political-economy-101'), 's3', 'p1', '{}')$$,
-  'visitor cannot submit practice answers');
 select t.as_user(:B);
 select t.ok(t.n('select * from public.quiz_attempts') = 0, 'Ben cannot see Ana''s quiz');
 
@@ -279,9 +276,7 @@ select t.as_user(:B);
 insert into public.wiki_revisions (term_id, body) select id, 'Surplus value is...' from public.wiki_terms;
 select t.ok(t.n('select * from public.wiki_revisions') = 1, 'anyone in the cohort edits an approved term');
 select t.as_user(:V);
-select t.ok(t.n('select * from public.wiki_revisions') = 1, 'visitor reads the wiki');
-select t.fails($$insert into public.wiki_revisions (term_id, body) select id, 'vandal' from public.wiki_terms$$,
-  'visitor cannot edit the wiki');
+select t.ok(t.n('select * from public.wiki_revisions') = 1, 'Vi reads the wiki');
 
 
 ------------------------------------------------------------------ personal and staff storage
@@ -292,7 +287,7 @@ select t.as_user(:L);
 select t.ok(t.n('select * from public.user_state') = 0, 'not even the lead sees Ana''s saved personal state');
 select t.as_user(:V);
 insert into public.user_state (course_id, key, data) values (:C, 'theme', '"dark"');
-select t.ok(t.n('select * from public.user_state') = 1, 'visitor can keep personal settings');
+select t.ok(t.n('select * from public.user_state') = 1, 'Vi keeps personal settings');
 select t.as_user(:F);
 insert into public.staff_content (course_id, key, data) values (:C, 'people', '{"roster":[]}');
 select t.as_user(:A);
@@ -315,10 +310,10 @@ select t.as_user(:F);
 select t.ok((select pronouns || ' ' || dietary from public.class_list where name = 'Ana R.') = 'she/her vegan',
   'facilitator sees Ana''s pronouns and dietary restrictions');
 select t.as_user(:V);
-insert into public.class_list (course_id, user_id, name, dietary) values (:C, :V, 'Vi', 'no nuts');
-select t.ok(t.n('select * from public.class_list') = 1, 'visitor can add and see only their own row');
+select t.ok(t.changed($q$update public.class_list set dietary = 'no nuts' where user_id = auth.uid()$q$) = 1, 'Vi fills in her own row');
+select t.ok(t.n('select * from public.class_list') = 1, 'Vi sees only her own row');
 select t.fails($$insert into public.class_list (course_id, user_id, name) values ((select id from public.courses where slug='political-economy-101'), '00000000-0000-0000-0000-0000000000a1', 'x')$$,
-  'visitor cannot add a row for someone else');
+  'Vi cannot add a row for someone else');
 select t.as_user(:O);
 select t.fails($$insert into public.class_list (course_id, user_id, name) values ((select id from public.courses where slug='political-economy-101'), auth.uid(), 'Out')$$,
   'outsider cannot add a row in a course they are not in');

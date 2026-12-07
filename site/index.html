@@ -244,6 +244,25 @@ ins{background:color-mix(in srgb,var(--ok) 22%,transparent);text-decoration:none
 .wprev{border:1px dashed var(--line);padding:14px;background:var(--card)}.whelp{font-size:14px}.whelp code{font-size:13px}.wreq{font-size:16px}
 #wtoast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:10px 16px;max-width:min(560px,92vw);font-size:14px;z-index:60;transition:.2s;border-radius:8px}
 #wtoast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}#wtoast a{color:var(--bg);font-weight:700}.ispup #wtoast{border-radius:0}
+/* General page: Course box as thin as its content on the left, other syllabus boxes on the right */
+.sylTop{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 14px;align-items:start;margin-bottom:18px}
+.sylTop .sylCourse{margin:0}.sylTop .sylCourse button{white-space:nowrap}
+@media (max-width:980px){.sylTop{grid-template-columns:minmax(0,1fr)}.sylTop .sylCourse{margin-bottom:12px}}
+/* Course outline: readings sit under Topics, Learning Objectives run down the right */
+.olg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr;grid-template-areas:"t o" "r o";gap:4px 24px;align-items:start}
+.olg>.olt{grid-area:t}.olg>.olo{grid-area:o}.olg>.olr{grid-area:r}.olg .olr li{overflow-wrap:anywhere}
+@media (max-width:700px){.olg{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"t" "o" "r"}}
+/* Syllabus editor: each reading folds down to its bold title */
+details.yrd>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}details.yrd>summary::-webkit-details-marker{display:none}
+details.yrd>summary::before{content:'▸';font-size:14px;color:var(--mute);transition:transform .15s}details.yrd[open]>summary::before{transform:rotate(90deg)}
+details.yrd>summary h3{margin:0;font-weight:700}details.yrd[open]>summary{margin-bottom:8px}
+/* Video player in full screen */
+.player:fullscreen{aspect-ratio:auto;width:100vw;height:100vh;border-radius:0;padding:24px 24px 6vh}
+.player:-webkit-full-screen{aspect-ratio:auto;width:100vw;height:100vh;border-radius:0}
+.player:fullscreen .cc{font-size:clamp(18px,2.6vw,34px)}.player:fullscreen video{object-fit:contain}
+/* Reader: keep every checkbox and radio the same size, however long the text beside it */
+.set input[type=checkbox],.radio input[type=radio]{flex:0 0 18px;width:18px;height:18px;min-width:18px;margin:3px 0 0}
+.set .dot{flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -253,7 +272,7 @@ ins{background:color-mix(in srgb,var(--ok) 22%,transparent);text-decoration:none
     <div class="seg" role="group" aria-label="Colour theme"><button id="thL" aria-pressed="false">Light</button><button id="thD" aria-pressed="false">Dark</button><button id="thP" aria-pressed="false">PUP</button></div>
     <span class="proto">Prototype with sample data. View as</span>
     <div class="seg" role="group" aria-label="View as">
-      <button id="asP" aria-pressed="true">Participant</button><button id="asI" aria-pressed="false">Facilitator</button><button id="asL" aria-pressed="false" style="white-space:nowrap">Course Lead</button><button id="asV" aria-pressed="false">Visitor</button>
+      <button id="asP" aria-pressed="true">Participant</button><button id="asI" aria-pressed="false">Facilitator</button><button id="asL" aria-pressed="false" style="white-space:nowrap">Course Lead</button>
     </div><span id="instBox"></span>
   </div>
 </div></header>
