@@ -325,6 +325,33 @@ select t.fails($$insert into public.class_list (course_id, user_id, name) values
 select t.as_user(:B);
 select t.ok(t.n('select * from public.class_list') = 1, 'Ben still sees only his own row');
 
+------------------------------------------------------------------ quiz screen log
+select t.as_user(:A);
+insert into public.quiz_screen_log (course_id, week_key, window_at) values (:C, 'pup-proto-s3', 1000);
+select t.ok(t.changed($q$update public.quiz_screen_log set away_count = 2,
+  away = '[{"why":"window lost focus","at":30},{"why":"switched tab or app","at":80}]' where user_id = auth.uid()$q$) = 1,
+  'Ana''s quiz records each time she leaves the quiz screen');
+update public.quiz_screen_log set away_count = 0, away = '[]' where user_id = auth.uid();
+select t.ok((select away_count from public.quiz_screen_log where user_id = auth.uid()) = 2,
+  'Ana cannot lower her own click-out count');
+update public.quiz_screen_log set submitted_at = now(), score = '7/10', secs = 600 where user_id = auth.uid();
+select t.ok(t.changed($$update public.quiz_screen_log set away = '[]', away_count = 0, submitted_at = null where user_id = auth.uid()$$) = 0
+  and (select away_count from public.quiz_screen_log where user_id = auth.uid()) = 2,
+  'Ana cannot change her row after submitting');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.quiz_screen_log') = 0, 'Ben cannot see Ana''s click-outs');
+select t.fails($$insert into public.quiz_screen_log (course_id, week_key, window_at, user_id) values ((select id from public.courses where slug='political-economy-101'), 'pup-proto-s3', 1000, '00000000-0000-0000-0000-0000000000a1')$$,
+  'Ben cannot write a row for Ana');
+select t.as_user(:V);
+select t.fails($$insert into public.quiz_screen_log (course_id, week_key, window_at) values ((select id from public.courses where slug='political-economy-101'), 'pup-proto-s3', 1000)$$,
+  'visitor cannot take the quiz');
+select t.as_user(:F);
+select t.ok((select away_count from public.quiz_screen_log where user_id = :A) = 2, 'facilitator sees Ana''s click-out count');
+select t.ok(t.changed('update public.quiz_screen_log set away_count = 0') = 0, 'facilitator cannot change Ana''s count');
+select t.as_user(:L);
+select t.ok(t.n('select * from public.quiz_screen_log') = 1, 'Course Lead sees the screen log');
+select t.fails('delete from public.quiz_screen_log', 'nobody can delete the screen log');
+
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);
 select t.fails('select * from public.drive_grants', 'even the lead cannot read Drive grants (server only)');

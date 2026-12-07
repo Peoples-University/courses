@@ -788,7 +788,8 @@ function trialScore(t){const sub=t.sid&&S.qsubs.find(x=>x.id===t.sid);const am=t
  return done?{txt:`${t.score+sub.answers.reduce((n,a)=>n+a.pts,0)}/${am+max}`,pend:false}:{txt:`${t.score}/${am} so far`,pend:true,max};}
 let qtick=0;
 const QI={blur:0};
-function qAway(why){const r=S.qrun;if(!r||r.done)return;const now=Date.now();if(now-QI.blur<1500)return;QI.blur=now;r.away.push({why,at:Math.round((now-r.start)/1000)});save();
+function qLog(row){const r=S.qrun;if(!r||!window.pupQuiz)return;try{pupQuiz.log(KEY,r.win,row);}catch(e){}}
+function qAway(why){const r=S.qrun;if(!r||r.done)return;const now=Date.now();if(now-QI.blur<1500)return;QI.blur=now;r.away.push({why,at:Math.round((now-r.start)/1000)});save();qLog({away_count:r.away.length,away:r.away});
  const w=$('#qwarn');if(w){w.classList.remove('hide');w.textContent=`You left the quiz screen (${r.away.length}). This is recorded and shown to your facilitator.`;}}
 const onVis=()=>{if(document.hidden)qAway('switched tab or app');};
 const onBlur=()=>qAway('window lost focus');
@@ -805,10 +806,18 @@ function quiz(){clearInterval(qtick);
   <h3 style="margin-top:8px">Discussion questions on this quiz</h3>
   ${S.qd.map((d,i)=>`<div class="row" style="align-items:flex-start"><textarea data-qdq="${d.id}" aria-label="Discussion question ${i+1}" style="min-height:70px;flex:1 1 300px">${esc(d.q)}</textarea><label>Points <input type="number" min="1" max="50" data-qdp="${d.id}" value="${d.max}" style="width:5em"></label><button data-qdr="${d.id}">Remove</button></div>`).join('')}
   <div class="row"><button id="qd-add">Add discussion question</button><button class="pri" id="qd-save">Save and publish</button><span class="muted" id="qd-msg"></span></div>
-  <h3 style="margin-top:14px">Results and screen log</h3><div class="scroll"><table><thead><tr><th>Participant</th><th>Score</th><th>Time</th><th>Left the screen</th></tr></thead><tbody>
+  <h3 style="margin-top:14px">Results and screen log</h3>${window.pupQuiz?`<p class="muted" style="margin-top:0">Each time someone clicks out of the quiz window, switches tab or app, or leaves full screen while taking the quiz, it is counted here as it happens. Only facilitators and the Course Lead see this.</p><div class="row" style="align-items:center"><button class="sm" id="qlogR">Refresh</button><span class="muted" id="qlogM" aria-live="polite"></span></div><div class="scroll"><table><thead><tr><th>Participant</th><th>Status</th><th>Auto-scored</th><th>Time</th><th>Clicked out</th></tr></thead><tbody id="qlog"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>`:`<div class="scroll"><table><thead><tr><th>Participant</th><th>Score</th><th>Time</th><th>Left the screen</th></tr></thead><tbody>
   ${S.qsubs.map(q=>{const t=S.trials.find(x=>x.sid===q.id);const sc=t?trialScore(t):null;const done=q.answers.every(a=>a.pts!=null);const tot=q.auto+(done?q.answers.reduce((n,a)=>n+a.pts,0):0);
    return`<tr><td>${esc(q.who)}</td><td class="n">${done?`${tot}/${q.autoMax+q.answers.reduce((n,a)=>n+a.max,0)}`:`${q.auto}/${q.autoMax} + <a href="#grading">to grade</a>`}</td><td class="n">${fmt(q.secs||0)}</td><td>${(q.away||[]).length} time${(q.away||[]).length===1?'':'s'}${(q.away||[]).map(x=>` · ${esc(x.why)} at ${fmt(x.at)}`).join('')}</td></tr>`}).join('')}
-  </tbody></table></div><p class="muted">Switch to Participant to take the quiz yourself.</p></div>`;
+  </tbody></table></div><p class="muted">Switch to Participant to take the quiz yourself.</p>`}</div>`;
+  if(window.pupQuiz){const draw=async()=>{const tb=$('#qlog');if(!tb||view()!=='quiz'){clearInterval(qtick);return;}
+    try{const rows=await pupQuiz.list(KEY);const tb2=$('#qlog');if(!tb2)return;const cur=S.qwin&&S.qwin.openedAt;
+     const wins=[...new Set(rows.map(r=>+r.window_at))].sort((a,b)=>b-a);
+     tb2.innerHTML=rows.length?wins.map(w=>`<tr><th colspan="5" style="text-align:left">${w===cur&&S.states.quiz==='open'?'This opening (live)':'Opened'} ${new Date(w).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</th></tr>`+rows.filter(r=>+r.window_at===w).map(r=>{const n=r.away_count||0;
+      return`<tr><td>${esc(r.name)}</td><td>${r.submitted_at?'Submitted':'Taking it now'}</td><td class="n">${r.score?esc(r.score):'–'}</td><td class="n">${r.secs!=null?fmt(r.secs):'–'}</td><td><b${n?' style="color:var(--red)"':''}>${n} time${n===1?'':'s'}</b>${(r.away||[]).map(x=>` · ${esc(x.why)} at ${fmt(x.at)}`).join('')}</td></tr>`;}).join('')).join(''):'<tr><td colspan="5" class="muted">Nobody has started this week’s quiz yet.</td></tr>';
+     const m=$('#qlogM');if(m)m.textContent='Updated '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+(S.states.quiz==='open'?' · updates every 10 seconds while the quiz is open':'');}
+    catch(e){const m=$('#qlogM');if(m)m.textContent='Could not load the screen log: '+((e&&e.message)||e);}};
+   $('#qlogR').onclick=draw;draw();if(S.states.quiz==='open')qtick=setInterval(draw,10000);}
   const o=$('#qopen'),c=$('#qclose');
   if(o)o.onclick=()=>{S.qwin={dur:+$('#qdur').value,openedAt:Date.now()};S.states.quiz='open';S.qrun=null;save();render();};
   if(c)c.onclick=()=>{S.states.quiz='locked';save();render();};
@@ -826,9 +835,9 @@ function quiz(){clearInterval(qtick);
   ${sub?sub.answers.map(a=>`<div class="res" style="background:var(--bg)"><i>${esc(a.q)}</i><p>${esc(a.text||'(no answer)')}</p><b>${a.pts==null?`Awaiting grading · ${a.max} points`:`${a.pts}/${a.max} points`}</b> ${a.pts==null?'':itag(a.ptsBy)}${cms(a).map(c=>`<p><b>Facilitator</b> ${itag(c.by)} ${esc(c.text)}</p>`).join('')}</div>`).join(''):''}</div>${trialsHtml()}</div>`;return;}
  if(!r||r.win!==W.openedAt){$('#main').innerHTML=`<div class="two"><div class="qbox"><h2>Opening quiz · ${W.dur} minutes</h2>
   <p>${QZ.length} quick questions on last week and this week's readings, scored as soon as you submit, and ${S.qd.length} discussion question${S.qd.length===1?'':'s'} worth ${dmax} points, graded later by your facilitator. The timer starts when you press Start and the quiz submits itself when time runs out.</p>
-  <p>Please stay on this screen. The quiz opens full screen where your device allows it. Switching tabs or apps, or leaving full screen, is recorded and shown to your facilitator.</p>
+  <p>Please stay on this screen. The quiz opens full screen where your device allows it. Each time you click out of the quiz window, switch tabs or apps, or leave full screen, it is counted and shown to your facilitators.</p>
   <div class="row"><button class="pri" id="qstart">Start quiz</button></div></div>${trialsHtml()}</div>`;
-  $('#qstart').onclick=()=>{const order=QZ.map((_,i)=>i).sort(()=>Math.random()-.5);S.qrun={win:W.openedAt,start:Date.now(),end:Date.now()+W.dur*60000,away:[],order,done:false,qd:S.qd.map(d=>({...d}))};save();
+  $('#qstart').onclick=()=>{const order=QZ.map((_,i)=>i).sort(()=>Math.random()-.5);S.qrun={win:W.openedAt,start:Date.now(),end:Date.now()+W.dur*60000,away:[],order,done:false,qd:S.qd.map(d=>({...d}))};save();qLog({away_count:0,away:[]});
    try{const fe=document.documentElement.requestFullscreen?.();fe&&fe.catch&&fe.catch(()=>{});}catch(e){}quiz();};return;}
  qWatch(true);
  $('#main').innerHTML=`<div class="qbar"><b id="qt"></b><span id="qwarn" class="hide"></span></div><form id="qf" class="qbox quiz"><h3>Quick questions · 1 point each</h3><ol>${r.order.map(i=>{const x=QZ[i];return`<li><div>${esc(x.q)}</div>
@@ -843,7 +852,7 @@ function quiz(){clearInterval(qtick);
    if(ok)sc++;fb+=`<p class="res ${ok?'ok':'no'}">${ok?'✓':'✗'} ${esc(x.q)}<br><b>${esc(x.k)}</b></p>`;});
   const secs=Math.round((Math.min(Date.now(),rr.end)-rr.start)/1000);const sid='q'+Date.now();
   S.qsubs.push({id:sid,who:'You',auto:sc,autoMax:QZ.length,secs,away:rr.away,answers:rr.qd.map(d=>({q:d.q,max:d.max,text:String(f.get(d.id)||'').trim(),pts:null,comments:[]}))});
-  Object.assign(rr,{done:true,score:sc,fb,sid});S.trials.push({score:sc,autoMax:QZ.length,when:'Trial '+(S.trials.length+1),secs,away:rr.away,sid});save();
+  qLog({away_count:rr.away.length,away:rr.away,submitted_at:new Date().toISOString(),secs,score:`${sc}/${QZ.length}`});Object.assign(rr,{done:true,score:sc,fb,sid});S.trials.push({score:sc,autoMax:QZ.length,when:'Trial '+(S.trials.length+1),secs,away:rr.away,sid});save();
   try{document.fullscreenElement&&document.exitFullscreen();}catch(e){}figs();quiz();};
  $('#qf').onsubmit=e=>{e.preventDefault();finish();};
  tick();qtick=setInterval(tick,1000);}
@@ -1828,16 +1837,17 @@ function slides(){const L=slidesOf(CUR);
  const shared=S.sshare.filter(x=>x.slide===s.id&&S.role!=='v'&&(x.who===SWHO()||LEAD()||(x.aud==='staff'&&FAC())||(x.aud==='people'&&(x.to||[]).includes(FAC()?ME():'You'))));
  const frz=(()=>{const l=FAC()&&DLK.get(s.deck);return!!l&&!DLK.mine(l);})();
  $('#main').innerHTML=`<div class="slides"><div class="slwrap">${edBar(s)}
-  <div class="slide" id="slv" aria-live="polite">${slideBody(s)}</div>
+  <div class="slfs" id="slfs"><div class="slide" id="slv" aria-live="polite">${slideBody(s)}</div>
+  <div class="row slnav"><button id="slp" ${SLI?'':'disabled'}>← Previous</button><span class="muted" id="slc">Slide ${SLI+1} of ${L.length}</span><span class="slnr"><button id="slfb" aria-pressed="false" title="Full screen (F)">⛶ Full screen</button><button id="sln" ${SLI<L.length-1?'':'disabled'}>Next →</button></span></div></div>
   <p class="muted" id="dcMsg" aria-live="polite" style="margin:6px 0 0;min-height:1.2em"></p>
-  <div class="row" style="justify-content:space-between;margin-top:10px"><button id="slp" ${SLI?'':'disabled'}>← Previous</button><span class="muted">Slide ${SLI+1} of ${L.length}</span><button id="sln" ${SLI<L.length-1?'':'disabled'}>Next →</button></div>
-  <div class="slthumbs">${L.map((x,i)=>`<button data-sli="${i}" class="${i===SLI?'on':''}" aria-label="Slide ${i+1}">${i+1}<small>${esc(x.title||'Slide '+(i+1))}</small></button>`).join('')}</div></div>
+  <div class="slthumbs">${L.map((x,i)=>`<button data-sli="${i}" class="${i===SLI?'on':''}" aria-label="Slide ${i+1}">${i+1}</button>`).join('')}</div></div>
  <div class="qbox" style="margin-top:16px"><h3 style="margin-top:0">Speaker Notes</h3>${s.kind==='gslides'&&FAC()?`<div class="row" style="align-items:center;margin:-4px 0 8px"><span class="muted" id="gsSt" aria-live="polite">Kept in sync with the Google Slides file.</span><button class="sm" id="gsChk">Check Google Slides now</button></div>`:''}${FAC()?`<textarea id="snE" style="min-height:90px" ${frz?'readonly aria-readonly="true"':''}>${esc(s.notes||'')}</textarea><div class="row"><button id="snS" ${frz?'disabled':''}>Save speaker notes</button><span class="muted" id="snM" aria-live="polite">${frz?'Frozen while someone else edits these slides.':''}</span></div>`:`<p style="white-space:pre-wrap;margin:0">${s.notes?esc(s.notes):'<span class="muted">No speaker notes for this slide.</span>'}</p>`}</div>
  ${S.role==='v'?'':`<div class="qbox" style="margin-top:16px"><h3 style="margin-top:0">Your Notes</h3><p class="muted" style="margin-top:0">Only you can see these unless you share them.</p><textarea id="pnT" style="min-height:90px" placeholder="Your notes on this slide">${esc(mine)}</textarea>
   <div class="row"><button id="pnA">Share with participants…</button><button id="pnF">Share with the facilitator team</button><span class="muted" id="pnM" aria-live="polite"></span></div></div>`}
  ${S.role==='v'?'':`<div class="qbox" style="margin-top:16px"><h3 style="margin-top:0">Shared Notes</h3>${shared.length?shared.map(x=>`<div class="cmt"><b>${x.who.startsWith('f:')?itag(x.who.slice(2)):esc(FAC()&&x.who==='p:You'?'You (participant view)':x.who.slice(2))}</b> <span class="muted">· ${x.aud==='people'?'shared with '+esc((x.to||[]).map(t=>t==='You'?(FAC()?'the participant view':'you'):t).join(', ')):'shared with the facilitator team'} · ${when(x.at)}</span><div style="white-space:pre-wrap">${esc(x.text)}</div>${x.who===SWHO()?`<button class="sm" data-unsh="${x.id}">Stop sharing</button>`:''}</div>`).join(''):'<p class="muted" style="margin:0">No shared notes on this slide yet.</p>'}</div>`}</div>`;
- const go=i=>{SLI=i;slides();};
+ const go=i=>{if(i<0||i>=L.length)return;if(slFull()){slFsGo(L,i);return;}SLI=i;slides();};
  $('#slp').onclick=()=>go(SLI-1);$('#sln').onclick=()=>go(SLI+1);document.querySelectorAll('[data-sli]').forEach(b=>b.onclick=()=>go(+b.dataset.sli));
+ $('#slfb').onclick=()=>slFsToggle();SLGO=go;
  if(FAC())$('#snS').onclick=()=>{const l=DLK.get(s.deck);if(l&&!DLK.mine(l)){slides();return;}saveNotes(CUR,s.id,$('#snE').value,$('#snM'));};
  if(s.kind==='gslides'&&FAC()){const st=$('#gsSt'),wk=CUR,sid=s.id;const pull=force=>{if(st)st.textContent='Checking the Google Slides file…';gsPull(wk,s.pid,force).then(ch=>{const t=new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
    if(ch&&CUR===wk&&location.hash.includes('slides')&&!['snE','pnT'].includes(document.activeElement&&document.activeElement.id)){slides();const st2=$('#gsSt');if(st2)st2.textContent=`Updated ${ch} slide${ch===1?'':'s'} from Google Slides at ${t}.`;return;}
@@ -1852,6 +1862,33 @@ function slides(){const L=slidesOf(CUR);
     S.sshare.push({id:cid(),slide:s.id,who:SWHO(),aud:'people',to,text:t,at:Date.now()});save();closeM();slides();};};$('#pnF').onclick=()=>share('staff');}
  document.querySelectorAll('[data-unsh]').forEach(b=>b.onclick=()=>{S.sshare=S.sshare.filter(x=>x.id!==b.dataset.unsh);save();slides();});
  edWire(s);drawSlide(s);}
+/* full screen: the slide and its Previous / Next bar fill the screen. While it is full screen, moving
+   between slides redraws only the slide (rebuilding the page would leave full screen); the notes
+   below catch up when full screen ends. */
+let SLGO=null;
+const slFsEl=()=>document.fullscreenElement||document.webkitFullscreenElement||null;
+function slFsOn(){const f=slFsEl();return!!f&&f.id==='slfs';}
+function slFull(){const b=$('#slfs');return slFsOn()||!!(b&&b.classList.contains('slfake'));}
+function slFsToggle(){const box=$('#slfs');if(!box)return;
+ if(slFsOn()){(document.exitFullscreen||document.webkitExitFullscreen).call(document);return;}
+ if(box.classList.contains('slfake')){box.classList.remove('slfake');slFsSync();return;}
+ const rq=box.requestFullscreen||box.webkitRequestFullscreen;if(!rq){box.classList.add('slfake');slFsSync();return;}
+ try{const r=rq.call(box);if(r&&r.catch)r.catch(()=>{box.classList.add('slfake');slFsSync();});}catch(e){box.classList.add('slfake');slFsSync();}}
+function slFsGo(L,i){SLI=i;const s=L[i],box=$('#slv');if(!box)return;box.innerHTML=slideBody(s);
+ $('#slp').disabled=!i;$('#sln').disabled=i>=L.length-1;$('#slc').textContent=`Slide ${i+1} of ${L.length}`;
+ document.querySelectorAll('[data-sli]').forEach(b=>b.classList.toggle('on',+b.dataset.sli===i));drawSlide(s);}
+function slFsSync(){const b=$('#slfb');const on=slFull();
+ if(b){b.setAttribute('aria-pressed',String(on));b.textContent=on?'✕ Exit full screen':'⛶ Full screen';b.title=on?'Exit full screen (Esc)':'Full screen (F)';}
+ if(!on&&view()==='slides'&&$('#slfs'))slides();}
+document.addEventListener('fullscreenchange',slFsSync);document.addEventListener('webkitfullscreenchange',slFsSync);
+document.addEventListener('keydown',e=>{if(view()!=='slides'||!$('#slfs')||e.altKey||e.ctrlKey||e.metaKey)return;
+ const t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t&&t.isContentEditable)return;
+ const box=$('#slfs'),on=slFull();
+ if(e.key==='f'||e.key==='F'){e.preventDefault();slFsToggle();return;}
+ if(e.key==='Escape'&&box.classList.contains('slfake')){box.classList.remove('slfake');slFsSync();return;}
+ if(!on||!SLGO)return;
+ if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();SLGO(SLI+1);}
+ else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();SLGO(SLI-1);}});
 async function drawSlide(s){const box=$('#slv');if(!box)return;
  if(dcSrc(s)&&DC.st!=='fail'){dcPlace();if(DC.st!=='ready')dcMsg('Loading the slide viewer…');dcShow(s).catch(e=>{dcLoadOff();dcMsg(((e&&e.message)||'The slide viewer could not start.')+' Showing the slide text instead.');const sl=$('#dcSlot');if(sl)sl.classList.remove('on');});}
  else dcPlace();
