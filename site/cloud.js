@@ -662,6 +662,39 @@ async function start() {
   if (!me) return showWaiting('pending', user.email);
   // Read-only handles for google.js (Drive, Docs and Slides through the course's server function).
   window.pupCloud = { get sb() { return sb; }, get me() { return me; }, get course() { return course; } };
+  // Natural voices made ahead for each reading (see app.js ckSync and
+  // .github/workflows/tts.yml): download a piece, check which are made, and
+  // (staff) ask the server to make missing ones.
+  window.pupTTS = {
+    async get(voice, hash) {
+      const { data, error } = await sb.storage.from('tts').download(`${course.id}/${voice}/${hash}.mp3`);
+      if (error || !data) return null;
+      return await data.arrayBuffer();
+    },
+    async status(voice, hashes) {
+      const out = {};
+      for (let i = 0; i < hashes.length; i += 1500) {
+        const { data, error } = await sb.rpc('tts_status', { c: course.id, v: voice, hashes: hashes.slice(i, i + 1500) });
+        if (error) throw error;
+        for (const r of data || []) out[r.hash] = r.status;
+      }
+      return out;
+    },
+    async ask(rows) {
+      for (let i = 0; i < rows.length; i += 500) {
+        const part = rows.slice(i, i + 500).map(r => ({ course_id: course.id, ...r }));
+        const { error } = await sb.from('tts_chunks').upsert(part, { onConflict: 'course_id,voice,hash', ignoreDuplicates: true });
+        if (error) throw error;
+      }
+      // Pieces that failed before are asked for again.
+      const byVoice = {};
+      for (const r of rows) (byVoice[r.voice] = byVoice[r.voice] || []).push(r.hash);
+      for (const [voice, hs] of Object.entries(byVoice))
+        for (let i = 0; i < hs.length; i += 150)
+          await sb.from('tts_chunks').update({ status: 'pending' }).eq('course_id', course.id).eq('voice', voice)
+            .eq('status', 'failed').in('hash', hs.slice(i, i + 150));
+    },
+  };
   // Quiz screen log: the quiz page records each click-out here, and staff
   // read everyone's (the database lets participants read only their own).
   let qChain = Promise.resolve();

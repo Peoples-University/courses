@@ -1,0 +1,9 @@
+{
+  "name": "pup-reading-voices",
+  "private": true,
+  "type": "module",
+  "description": "Makes the ready-made reading voices (Kokoro-82M) for pieces the course site asks for.",
+  "dependencies": {
+    "onnxruntime-node": "1.31.1"
+  }
+}

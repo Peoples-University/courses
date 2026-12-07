@@ -361,7 +361,7 @@ function read(){
   <div class="audio" id="abox"${S.audOpen?'':' hidden'}><button class="pri" id="play">▶ Listen</button><button id="stop">Stop</button>
    <label class="muted">Speed <select id="rate"><option>0.8</option><option selected>1</option><option>1.2</option><option>1.5</option></select></label>
     <label class="muted">Voice <select id="vsel" aria-label="Reading voice"></select></label>
-   <label class="opc">Highlight strength <input type="range" id="op" min="15" max="90" value="${S.op||55}" aria-label="Highlight strength"></label><span class="note" id="anote">Words and sentences light up as they are read.</span></div>
+   <label class="opc">Highlight strength <input type="range" id="op" min="15" max="90" value="${S.op||55}" aria-label="Highlight strength"></label><span class="note" id="anote">Words and sentences light up as they are read.</span><div class="note" id="ckBox" hidden></div></div>
   ${PARAS?`<nav class="pager" id="pgTop" aria-label="Reading pages"></nav><div class="txt" id="txt"></div><nav class="pager" id="pgBot" aria-label="Reading pages"></nav>`:`<p class="muted">${FAC()?`No text yet. Load the course PDFs in the <a href="#syllabus">Syllabus</a> tab${R.file?` (this reading’s file is ${esc(R.file)})`:''} to add it.`:'Your facilitator hasn’t added the text for this reading yet.'}</p>`}
   <div class="row" style="margin-top:10px"><button id="done">${S.read[cur]?'Marked as read ✓':'Mark as read'}</button><button id="pdf">Original PDF</button></div>
  </div>
@@ -386,7 +386,7 @@ function read(){
  $('#share').onclick=shareDlg;$('#exp').onclick=exportDlg;
  $('#imp').onclick=()=>{const n=S.sets.filter(s=>s.perm==='own').length;S.sets.push({id:'s'+Date.now(),name:(FAC()?'Facilitator notes ':'My notes ')+(n+1),owner:FAC()?'Facilitator':'You',color:['#bcd7f5','#f5c99b','#d4c2f2'][n%3],vis:true,perm:'own',shares:[]});S.active=S.sets[S.sets.length-1].id;save();read();};
  $('#op').oninput=e=>{S.op=+e.target.value;document.documentElement.style.setProperty('--op',S.op+'%');save();};
- if(PARAS){paint();$('#play').onclick=playTTS;$('#stop').onclick=stopTTS;ttsUI();}else{$('#play').disabled=true;}
+ if(PARAS){paint();$('#play').onclick=playTTS;$('#stop').onclick=stopTTS;ttsUI();ckSync();}else{$('#play').disabled=true;}
 }
 function paint(){
  const vs=S.anns.filter(a=>setOf(a.set)?.vis&&annOf(a)&&seeSet(setOf(a.set)));
@@ -481,7 +481,7 @@ const tts={p:0,i:0,on:false,timer:0,got:false,sim:false,eng:null,est:false};
 function mark(p,i){ensureP(p);document.querySelectorAll('.now,.sent').forEach(x=>x.classList.remove('now','sent'));const W=TOK[p];if(!W[i])return;
  const sid=W[i].s;document.querySelectorAll(`#p${p} .w`).forEach((el,k)=>{if(W[k].s===sid)el.classList.add('sent');if(k===i)el.classList.add('now');});}
 const KVOICES=[['bf_emma','Emma (British)'],['bm_george','George (British)'],['bf_isabella','Isabella (British)'],['bm_fable','Fable (British)'],['af_heart','Heart (American)'],['af_bella','Bella (American)'],['am_michael','Michael (American)'],['am_fenrir','Fenrir (American)']];
-function ttsPref(){let v=null;try{v=localStorage.getItem('pup-tts-voice')}catch(e){}return v||'d:auto';}
+function ttsPref(){let v=null;try{v=localStorage.getItem('pup-tts-voice')}catch(e){}if(v)return v;const r=ckReadyVoice();return r?'k:'+r:'d:auto';}
 function ttsSetPref(v){try{localStorage.setItem('pup-tts-voice',v)}catch(e){}}
 function devVoices(){const ss=window.speechSynthesis;if(!ss)return[];let V=[];try{V=ss.getVoices().filter(v=>/^en([-_]|$)/i.test(v.lang))}catch(e){}
  const silly=/\b(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Wobble|Fred|Good News|Jester|Junior|Organ|Superstar|Trinoids|Whisper|Zarvox|Ralph|Kathy|Grandma|Grandpa|Rocko|Shelley|Flo|Eddy|Reed|Sandy)\b/;
@@ -489,17 +489,20 @@ function devVoices(){const ss=window.speechSynthesis;if(!ss)return[];let V=[];tr
  return V.map(v=>({v,s:sc(v)})).sort((a,b)=>b.s-a.s).map(x=>x.v);}
 function devVoice(){const pref=ttsPref(),D=devVoices();if(pref.startsWith('d:')){const v=D.find(x=>x.voiceURI===pref.slice(2));if(v)return v;}return D[0]||null;}
 function ttsNote(){const n=$('#anote');if(!n)return;
+ if(ckUse()){n.textContent='Natural voice made ahead for this reading, so it starts straight away. Words and sentences light up as they are read.';return;}
  n.textContent=ttsPref().startsWith('k:')?(KK.ready?'Natural voice. Words and sentences light up as they are read.':'Natural voice: the first Listen downloads it once (about 90 MB), then it runs in your browser, free, with no account. Words and sentences light up as they are read.'):'Fast voice from this device. Pick a natural voice in the Voice menu for a more human sound. Words and sentences light up as they are read.';}
 function ttsUI(){const sel=$('#vsel');if(!sel)return;
  const fill=()=>{const cur=ttsPref(),dv=devVoices().slice(0,12);
-  sel.innerHTML=`<option value="d:auto">Fast: this device’s voice${dv[0]?` (${esc(dv[0].name)})`:''}</option><optgroup label="Natural voices (more human, slower to start)">${KVOICES.map(([id,n])=>`<option value="k:${id}">${n}</option>`).join('')}</optgroup>`+(dv.length?`<optgroup label="Other voices on this device">${dv.map(v=>`<option value="d:${esc(v.voiceURI)}">${esc(v.name)}</option>`).join('')}</optgroup>`:'');
+  const ckv=window.pupTTS?ckVoices():[];
+  sel.innerHTML=`<option value="d:auto">Fast: this device’s voice${dv[0]?` (${esc(dv[0].name)})`:''}</option>${ckv.length?`<optgroup label="Natural voices made ahead for this reading (start straight away)">${ckv.map(id=>`<option value="k:${id}">${esc(kvName(id))}</option>`).join('')}</optgroup>`:''}<optgroup label="Natural voices (more human, slower to start)">${KVOICES.filter(([id])=>!ckv.includes(id)).map(([id,n])=>`<option value="k:${id}">${n}</option>`).join('')}</optgroup>`+(dv.length?`<optgroup label="Other voices on this device">${dv.map(v=>`<option value="d:${esc(v.voiceURI)}">${esc(v.name)}</option>`).join('')}</optgroup>`:'');
   sel.value=cur;if(sel.value!==cur)sel.value='d:auto';};
  fill();try{if(window.speechSynthesis)speechSynthesis.onvoiceschanged=fill;}catch(e){}
  sel.onchange=()=>{const was=tts.on,p=tts.p;KK.broken=false;ttsSetPref(sel.value);stopTTS();tts.p=p;ttsNote();if(was)playTTS();};
- const r=$('#rate');if(r)r.onchange=()=>{if(tts.on&&tts.eng==='k'){const p=tts.p,i=tts.i;kkStop();tts.p=p;tts.i=i;kkPlay();}};
+ const r=$('#rate');if(r)r.onchange=()=>{if(CK.cur){CK.cur.a.defaultPlaybackRate=CK.cur.a.playbackRate=+r.value||1;}if(tts.on&&tts.eng==='k'){const p=tts.p,i=tts.i;kkStop();tts.p=p;tts.i=i;kkPlay();}};
  ttsNote();}
 function playTTS(){if(tts.on){pauseTTS();return;}{const ab=document.getElementById('abox'),bb=document.getElementById('audb');if(ab&&ab.hidden){ab.hidden=false;if(bb){bb.classList.add('on');bb.setAttribute('aria-expanded','true');}}}tts.on=true;$('#play').textContent='❚❚ Pause';
  const ss=window.speechSynthesis;{const[lo,hi]=pgRange();if(tts.p<lo||tts.p>hi){tts.p=lo;tts.i=0;kkStop();try{ss&&ss.cancel()}catch(e){}}}
+ if(ckUse()&&!(tts.eng==='k'&&KK.segs.length)){if(tts.eng==='c'&&CK.cur&&CK.cur.a.paused){CK.cur.a.play().catch(()=>{});ckTick();return;}tts.eng='c';ckPlay();return;}
  if(ttsPref().startsWith('k:')&&!KK.broken){kkCtx();
   if(tts.eng==='k'&&KK.segs.length){kkTick();return;}
   tts.eng='k';kkPlay();return;}
@@ -522,7 +525,7 @@ function estP(p){clearTimeout(tts.timer);const W=TOK[p]||[],r=+$('#rate').value|
 function simulate(){clearTimeout(tts.timer);const step=()=>{if(!tts.on)return;mark(tts.p,tts.i);tts.i++;
  if(tts.i>=TOK[tts.p].length){tts.i=0;tts.p++;if(tts.p>=PARAS.length){stopTTS();return;}}
  tts.timer=setTimeout(step,60000/(170*+$('#rate').value));};step();}
-function pauseTTS(){tts.on=false;clearTimeout(tts.timer);if(tts.eng==='k'){cancelAnimationFrame(KK.raf);KK.raf=0;try{KK.ctx&&KK.ctx.suspend()}catch(e){}}else if(window.speechSynthesis&&!tts.sim)speechSynthesis.pause();const b=$('#play');if(b)b.textContent='▶ Resume';}
+function pauseTTS(){tts.on=false;clearTimeout(tts.timer);if(tts.eng==='c'){cancelAnimationFrame(CK.raf);CK.raf=0;if(CK.cur)CK.cur.a.pause();}else if(tts.eng==='k'){cancelAnimationFrame(KK.raf);KK.raf=0;try{KK.ctx&&KK.ctx.suspend()}catch(e){}}else if(window.speechSynthesis&&!tts.sim)speechSynthesis.pause();const b=$('#play');if(b)b.textContent='▶ Resume';}
 function stopTTS(){tts.on=false;tts.est=false;clearTimeout(tts.timer);kkStop();try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}tts.p=0;tts.i=0;
  document.querySelectorAll('.now,.sent').forEach(x=>x.classList.remove('now','sent'));const b=$('#play');if(b)b.textContent='▶ Listen';}
 
@@ -597,7 +600,7 @@ function kkTick(){cancelAnimationFrame(KK.raf);const step=()=>{KK.raf=0;if(!tts.
  while(KK.segs.length>1&&KK.segs[1].st<=now)KK.segs.shift();const s=KK.segs[0];
  if(s&&now>=s.st){const rel=now-s.st;let j=0;while(j+1<s.T.length&&s.T[j+1]<=rel)j++;const k=s.c.ks[j];if(tts.p!==s.c.p||tts.i!==k){tts.p=s.c.p;tts.i=k;mark(tts.p,k);}}
  KK.raf=requestAnimationFrame(step);};KK.raf=requestAnimationFrame(step);}
-function kkStop(){KK.tok++;cancelAnimationFrame(KK.raf);KK.raf=0;KK.srcs.forEach(s=>{try{s.onended=null;s.stop()}catch(e){}});KK.srcs=[];KK.segs=[];KK.tEnd=0;}
+function kkStop(){ckStop();KK.tok++;cancelAnimationFrame(KK.raf);KK.raf=0;KK.srcs.forEach(s=>{try{s.onended=null;s.stop()}catch(e){}});KK.srcs=[];KK.segs=[];KK.tEnd=0;}
 async function kkPlay(){const tok=++KK.tok;tts.sim=false;
  try{if(!KK.ready){kkMsg('Loading the natural voice…');await kkBoot();if(tok!==KK.tok)return;ttsNote();}
   const vid=ttsPref().slice(2),voice=await kkVoice(vid),lang=vid[0]==='a'?'en-us':'en',speed=+$('#rate').value||1;
@@ -615,6 +618,70 @@ async function kkPlay(){const tok=++KK.tok;tts.sim=false;
  }catch(e){if(tok!==KK.tok)return;console.warn('natural voice',e);KK.broken=true;kkStop();
   if(!tts.on)return;tts.eng='d';const why=(e&&e.message)||String(e);
   if(window.speechSynthesis){speakP(tts.p);kkMsg(`The natural voice could not run here (${why}), so this device’s voice is reading instead.`);}else simulate();}}
+
+/* Natural voices made ahead. Each reading has two Kokoro voices (facilitators pick them; Emma and
+   Michael unless changed) whose audio is made once on the course's server ("Make reading voices"
+   workflow) and kept in the course's private storage, so they play straight away. The text is cut
+   into the same pieces kkChunks makes; a piece's audio is found by sha256(voice + newline + text).
+   Opening a reading as a facilitator or the Course Lead asks the server for any piece not made yet.
+   A piece that isn't ready is made in this browser instead (the slower way above). */
+const CKDEF=['bf_emma','am_michael'];
+const CK={tok:0,raf:0,cur:null,url:null,done:null,mem:new Map(),ready:{},el:null,sync:0};
+const kvName=id=>(KVOICES.find(v=>v[0]===id)||[id,id])[1];
+function ckRKey(){try{return tKey(CUR,cur);}catch(e){return null;}}
+function ckVoices(){const v=((G&&G.ttsv)||{})[ckRKey()];return Array.isArray(v)&&v.length===2&&v.every(x=>KVOICES.some(k=>k[0]===x))?v:CKDEF;}
+function ckUse(){const p=ttsPref();return!!window.pupTTS&&p.startsWith('k:')&&ckVoices().includes(p.slice(2))&&!CK.off;}
+function ckReadyVoice(){if(!window.pupTTS)return null;const k=ckRKey(),v=ckVoices()[0];return(CK.ready[k+'|'+v]||0)>=0.9?v:null;}
+const ckSpeakable=c=>/[\p{L}\p{N}]/u.test(c.text);
+function ckPieces(){const out=[];for(let p=0;p<(PARAS||[]).length;p++)for(const c of kkChunks(p,0))if(ckSpeakable(c))out.push(c);return out;}
+async function ckHash(vid,text){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(vid+'\n'+text));return[...new Uint8Array(b)].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('');}
+function ckFetch(vid,c){const mk=vid+'\n'+c.text;if(CK.mem.has(mk))return CK.mem.get(mk);
+ const pr=(async()=>{const h=await ckHash(vid,c.text),ik='ck:'+vid+':'+h;const hit=await kkGet(ik);if(hit)return hit;
+  let buf=null;try{buf=await pupTTS.get(vid,h);}catch(e){buf=null;}if(buf)kkPut(ik,buf);return buf;})();
+ pr.then(b=>{if(!b)CK.mem.delete(mk);},()=>CK.mem.delete(mk));CK.mem.set(mk,pr);if(CK.mem.size>400)CK.mem.delete(CK.mem.keys().next().value);return pr;}
+function ckAudio(){if(!CK.el){CK.el=new Audio();CK.el.preload='auto';}return CK.el;}
+function ckTick(){cancelAnimationFrame(CK.raf);const step=()=>{CK.raf=0;if(!tts.on||tts.eng!=='c')return;const cu=CK.cur;
+ if(cu&&cu.T){const t=cu.a.currentTime;let j=0;while(j+1<cu.T.length&&cu.T[j+1]<=t)j++;const k=cu.c.ks[j];if(tts.p!==cu.c.p||tts.i!==k){tts.p=cu.c.p;tts.i=k;mark(tts.p,k);}}
+ CK.raf=requestAnimationFrame(step);};CK.raf=requestAnimationFrame(step);}
+function ckStop(){CK.tok++;cancelAnimationFrame(CK.raf);CK.raf=0;if(CK.el){try{CK.el.pause();}catch(e){}}CK.cur=null;const d=CK.done;CK.done=null;if(d)d();}
+function ckOne(c,buf,from,tok){return new Promise(async res=>{CK.done=res;let T=null;
+ try{const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;const ab=await new OC(1,1,24000).decodeAudioData(buf.slice(0));T=kkTimes(c,ab.getChannelData(0));}catch(e){}
+ if(tok!==CK.tok)return res();
+ const a=ckAudio();if(CK.url)URL.revokeObjectURL(CK.url);CK.url=URL.createObjectURL(new Blob([buf],{type:'audio/mpeg'}));
+ const j0=Math.max(0,c.ks.findIndex(k=>k>=from));CK.cur={c,T,a};
+ a.onended=()=>{if(CK.done===res){CK.done=null;CK.cur=null;res();}};a.onerror=a.onended;
+ a.onloadedmetadata=()=>{if(!CK.cur||CK.cur.a!==a)return;if(!CK.cur.T){const d=a.duration||1;CK.cur.T=c.ks.map((_,j)=>j*d/c.ks.length);}if(j0>0)a.currentTime=Math.max(0,CK.cur.T[j0]-0.05);};
+ a.src=CK.url;a.defaultPlaybackRate=a.playbackRate=+$('#rate').value||1;a.preservesPitch=true;
+ if(tts.on)a.play().catch(()=>{});ckTick();});}
+async function ckPlay(){const tok=++CK.tok;tts.sim=false;const vid=ttsPref().slice(2);let i=tts.i||0;
+ try{for(let p=tts.p;p<PARAS.length;p++,i=0){const cs=kkChunks(p,0).filter(ckSpeakable);let k=cs.findIndex(c=>c.ks[c.ks.length-1]>=i);if(k<0)continue;
+   for(;k<cs.length;k++){const c=cs[k];for(let q=k+1;q<Math.min(cs.length,k+4);q++)ckFetch(vid,cs[q]);
+    const buf=await ckFetch(vid,c);if(tok!==CK.tok)return;
+    if(!buf){tts.p=c.p;tts.i=Math.max(c.ks[0],i);tts.eng='k';kkCtx();kkPlay();
+     setTimeout(()=>{if(tts.eng==='k')kkMsg('This part of the reading isn’t made ahead yet, so this browser is making the voice (slower to start).');},50);return;}
+    await ckOne(c,buf,i,tok);if(tok!==CK.tok)return;i=0;}}
+  if(tok===CK.tok)stopTTS();}
+ catch(e){if(tok!==CK.tok)return;console.warn('made-ahead voice',e);CK.off=true;ckStop();if(!tts.on)return;tts.eng='d';
+  if(window.speechSynthesis){speakP(tts.p);kkMsg('The made-ahead voice could not play here, so this device’s voice is reading instead.');}else simulate();}}
+/* how much of this reading is made, for both voices; staff also ask for the missing pieces */
+async function ckSync(){const box=$('#ckBox');if(!window.pupTTS||!PARAS)return;const rk=ckRKey(),run=++CK.sync,V=ckVoices();
+ const L=ckPieces();if(!L.length)return;const st={};
+ try{for(const v of V){const hs=await Promise.all(L.map(c=>ckHash(v,c.text)));if(run!==CK.sync)return;const m=await pupTTS.status(v,hs);if(run!==CK.sync)return;
+   st[v]={hs,m,done:hs.filter(h=>m[h]==='done').length,wait:hs.filter(h=>m[h]==='pending').length};CK.ready[rk+'|'+v]=st[v].done/hs.length;}
+  if(!FAC()){let mine=null;try{mine=localStorage.getItem('pup-tts-voice')}catch(e){}if(!mine)ttsUI();return;}
+  const show=(extra)=>{const b=$('#ckBox');if(!b||run!==CK.sync)return;b.hidden=false;
+   b.innerHTML=`<b>Voices made ahead for this reading</b> (facilitators and the Course Lead see this): ${V.map(v=>`${esc(kvName(v))} ${st[v].done.toLocaleString()} of ${L.length.toLocaleString()} pieces ready${st[v].wait?`, ${st[v].wait.toLocaleString()} waiting`:''}`).join(' · ')}.${extra||''}
+   <span class="row" style="margin-top:6px;gap:6px">${[0,1].map(n=>`<select data-ckv="${n}" aria-label="Made-ahead voice ${n+1}">${KVOICES.map(([id,nm])=>`<option value="${id}" ${V[n]===id?'selected':''}>${esc(nm)}</option>`).join('')}</select>`).join('')}<button class="sm" id="ckSave">Use these two voices</button></span>`;
+   $('#ckSave').onclick=()=>{const a=[...b.querySelectorAll('[data-ckv]')].map(x=>x.value);if(a[0]===a[1]){kkMsg('Pick two different voices.');return;}
+    G.ttsv=G.ttsv||{};G.ttsv[rk]=a;saveG();ttsUI();ckSync();};};
+  show();const miss=[];for(const v of V)st[v].hs.forEach((h,j)=>{const s=st[v].m[h];if(!s||s==='failed')miss.push({v,h,c:L[j]});});
+  if(!miss.length){if(V.some(v=>st[v].wait))show(' The course’s server makes waiting pieces about every half hour.');return;}
+  show(` Asking the server for ${miss.length.toLocaleString()} more…`);
+  if(!KK.ph)KK.ph=(await import(new URL('tts/phonemizer.js',location.href).href)).phonemize;
+  const rows=[];for(let j=0;j<miss.length;j++){const x=miss[j];const ph=await kkPhon(x.c.text,x.v[0]==='a'?'en-us':'en');if(run!==CK.sync)return;if(ph)rows.push({voice:x.v,hash:x.h,ph:ph.slice(0,2000)});if(j%50===49)await new Promise(r=>setTimeout(r,0));}
+  await pupTTS.ask(rows);if(run!==CK.sync)return;for(const r of rows)st[r.voice].m[r.hash]='pending';for(const v of V)st[v].wait=st[v].hs.filter(h=>st[v].m[h]==='pending').length;
+  show(` Asked the server for ${rows.length.toLocaleString()} pieces; it makes waiting pieces about every half hour.`);}
+ catch(e){console.warn('made-ahead voices',e);if(box&&FAC()){box.hidden=false;box.textContent='Could not check the voices made ahead for this reading: '+((e&&e.message)||e);}}}
 
 /* ---------- video ---------- */
 let VIDS=[];

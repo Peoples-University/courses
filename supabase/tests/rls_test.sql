@@ -352,6 +352,27 @@ select t.as_user(:L);
 select t.ok(t.n('select * from public.quiz_screen_log') = 1, 'Course Lead sees the screen log');
 select t.fails('delete from public.quiz_screen_log', 'nobody can delete the screen log');
 
+------------------------------------------------------------------ ready-made reading voices
+select t.as_user(:F);
+insert into public.tts_chunks (course_id, voice, hash, ph, status) values
+  (:C, 'bf_emma', '0123456789abcdef0123456789abcdef', 'hɛlˈoʊ', 'done');
+select t.ok((select status from public.tts_chunks limit 1) = 'pending', 'a facilitator can ask for a piece, but not mark it made');
+select t.as_user(:A);
+select t.fails($$insert into public.tts_chunks (course_id, voice, hash, ph) values ((select id from public.courses where slug='political-economy-101'), 'bf_emma', 'ffffffffffffffffffffffffffffffff', 'x')$$,
+  'a participant cannot ask for pieces');
+select t.ok(t.n('select * from public.tts_chunks') = 0, 'a participant cannot read the pieces table');
+select t.ok((select status from public.tts_status(:C, 'bf_emma', array['0123456789abcdef0123456789abcdef'])) = 'pending',
+  'a participant can check which pieces are ready');
+reset role;
+insert into storage.objects (bucket_id, name) select 'tts', id || '/bf_emma/0123456789abcdef0123456789abcdef.mp3' from public.courses where slug = 'political-economy-101';
+set role authenticated;
+select t.as_user(:A);
+select t.ok(t.n($$select * from storage.objects where bucket_id = 'tts'$$) = 1, 'a participant can download the course''s voice audio');
+select t.as_user(:O);
+select t.ok(t.n($$select * from storage.objects where bucket_id = 'tts'$$) = 0, 'an outsider cannot download it');
+select t.ok((select count(*) from public.tts_status((select id from public.courses where slug='political-economy-101'), 'bf_emma', array['0123456789abcdef0123456789abcdef'])) = 0,
+  'an outsider learns nothing from the status check');
+
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);
 select t.fails('select * from public.drive_grants', 'even the lead cannot read Drive grants (server only)');
