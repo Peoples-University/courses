@@ -148,7 +148,10 @@ async function loadAll(uid) {
   // Global course data, plus which week this person last had open.
   if (C['pup-proto-global'] || U['cur'] != null) {
     const g = { ...(C['pup-proto-global'] || {}) };
-    if (U['cur'] != null) g.cur = U['cur'];
+    // The shared copy has no current week; use this person's, or Week 3 (the
+    // app's default) if they haven't opened one yet.
+    g.cur = Number.isInteger(U['cur']) ? U['cur'] : 2;
+    if (g.weeks && g.cur >= g.weeks.length) g.cur = 0;
     if (C['pup-proto-global']) STORE.set('pup-proto-global', JSON.stringify(g));
   }
   for (const k of ['pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock'])
