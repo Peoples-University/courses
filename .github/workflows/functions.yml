@@ -1,0 +1,49 @@
+name: Deploy server functions
+# Deploys supabase/functions to the hosted Supabase project after they reach
+# main, and sets the Google sign-in client for the "google" function.
+# Needs repository secrets SUPABASE_ACCESS_TOKEN and SUPABASE_PROJECT_REF
+# (already used by "Update database"), plus GOOGLE_CLIENT_SECRET for the Google
+# function. Secrets go straight to Supabase and are never printed.
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/functions/**', 'supabase/config.toml', '.github/workflows/functions.yml']
+  workflow_dispatch:
+concurrency: functions
+env:
+  # The Google sign-in client ID is public (it appears in every sign-in link).
+  GOOGLE_CLIENT_ID: 336767602106-kifmp3474i6mhlf6ess8vgfoduqhcam6.apps.googleusercontent.com
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_REF" ]; then
+            echo "Supabase secrets are not set yet; skipping."; echo "ready=false" >> "$GITHUB_OUTPUT"
+          else echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+      - uses: supabase/setup-cli@v1
+        if: steps.check.outputs.ready == 'true'
+        with:
+          version: latest
+      - name: Set the Google client for the function
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          if [ -n "$GOOGLE_CLIENT_SECRET" ]; then
+            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" \
+              GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET" >/dev/null
+            echo "Google client set."
+          else
+            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" >/dev/null
+            echo "::warning::GOOGLE_CLIENT_SECRET is not a repository secret yet, so the Course Lead can't connect Google Drive until it is added and this workflow is run again."
+          fi
+      - name: Deploy functions
+        if: steps.check.outputs.ready == 'true'
+        run: supabase functions deploy google --project-ref "$SUPABASE_PROJECT_REF" --use-api

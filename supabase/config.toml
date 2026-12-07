@@ -4,3 +4,8 @@ project_id = "political-economy-101"
 
 [db]
 major_version = 17
+
+# The "google" function checks the caller's sign-in itself (see its index.ts),
+# so the gateway's own JWT check is off; this also lets CORS preflights through.
+[functions.google]
+verify_jwt = false

@@ -64,3 +64,41 @@ from public.courses where slug = 'political-economy-101';
 
 When that person first signs in, they become the Course Lead. From then on
 they invite or approve everyone else in the app.
+
+## 5. Google Drive, the Course Syllabus Doc and slides
+
+Reading PDFs, the video copies and the slide decks live in the course's Google
+Drive folder ("Political Economy 101"), and the Course Syllabus is a Google
+Doc. The site reaches them through a small server function
+(`supabase/functions/google`) that uses one Google account, connected once by
+the Course Lead. Nobody else needs a Google connection, and Drive sharing
+settings stay as they are.
+
+1. In [Google Cloud Console](https://console.cloud.google.com), in the same
+   project as the sign-in client, enable three APIs:
+   [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com),
+   [Google Docs API](https://console.cloud.google.com/apis/library/docs.googleapis.com) and
+   [Google Slides API](https://console.cloud.google.com/apis/library/slides.googleapis.com).
+2. Add the sign-in client's **client secret** as a GitHub repository secret
+   named `GOOGLE_CLIENT_SECRET` (Settings → Secrets and variables → Actions).
+   If Google no longer shows the secret, open the client and choose
+   **Add secret**. Then run the **Deploy server functions** workflow (Actions
+   tab → Deploy server functions → Run workflow). It deploys the function and
+   hands it the client ID and secret.
+3. Sign in to the site as the Course Lead, open **Syllabus**, and under
+   **Google Drive** click **Connect Google Drive**. Choose a Google account that
+   can open the Political Economy 101 folder and edit the Course Syllabus Doc,
+   and tick every permission. Google may say it hasn't verified the app; choose
+   **Advanced → Go to …** to continue.
+
+What the function allows:
+
+- Any approved member: open files inside the Political Economy 101 Drive folder
+  (and the video-parts folder). Other files of the connected account are
+  refused.
+- Staff (facilitators and the Course Lead): read and write the Course Syllabus
+  Doc and slide speaker notes.
+- Course Lead only: connect, reconnect or disconnect the Google account.
+
+The refresh token is stored in `public.google_connection`, which no signed-in
+user can read or write; only the function (service role) uses it.

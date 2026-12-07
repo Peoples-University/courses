@@ -626,7 +626,7 @@ function watchExt(V){const yt='https://www.youtube.com/watch?v='+encodeURICompon
  
  $('#main').innerHTML=`${vpick()}<div class="two"><div><div class="player" id="xp">${LOCALV[V.yt]?`<video controls autoplay playsinline src="${LOCALV[V.yt]}" style="position:absolute;inset:0;width:100%;height:100%;background:#000"></video>`:`<div class="ttl">${esc(V.title)}<div style="font-size:15px;font-weight:500;opacity:.8;margin-top:6px">Session ${CUR+1} · ${esc(V.sub)}</div></div><div class="cc">Pick or drop the video file to play it here · ${fmt(V.len)}</div>`}</div>
  <div class="row" style="margin-top:10px">${LOCALV[V.yt]?'':`<button class="pri" id="xdrv">▶ Play</button>`}<label class="vbtn">${LOCALV[V.yt]?'Pick Another File':'Play a File From My Computer'}<input type="file" accept="video/*,.mp4" multiple id="xf" style="position:absolute;width:1px;height:1px;opacity:0"></label><a class="vbtn" href="${yt}" target="_blank" rel="noopener">Watch on YouTube</a><a class="vbtn" href="${dr}" target="_blank" rel="noopener">Open the Drive Copy</a></div>
- <p class="muted" id="xmsg" aria-live="polite">${VSTAT[V.yt]?esc(VSTAT[V.yt]):'Play loads the course’s copy of this video from Google Drive through your own Google Drive connector (Claude asks you to allow it the first time), then plays it here. You can also pick files you’ve downloaded; pick several at once and each is matched to its video by title. Nothing is uploaded. In the finished app the YouTube player sits right here.'}</p>
+ <p class="muted" id="xmsg" aria-live="polite">${VSTAT[V.yt]?esc(VSTAT[V.yt]):'Play loads the course’s copy of this video from Google Drive, then plays it here. You can also pick files you’ve downloaded; pick several at once and each is matched to its video by title. Nothing is uploaded. In the finished app the YouTube player sits right here.'}</p>
  <h3>About This Video</h3><p><b>Series:</b> ${esc(V.sub.startsWith('Capital')?'Marx in Minutes':V.sub==='Fundamentals of Marx'?'Fundamentals of Marx':'The Marxist Project')}<br><b>Creator:</b> <a class="vcreator" href="${esc(V.chUrl||'https://www.youtube.com/@themarxistproject')}" target="_blank" rel="noopener">${esc(V.ch||'The Marxist Project')}</a><br><b>Length:</b> ${fmt(V.len)}</p></div>
  <div>${trPanel(V)}</div></div>`;
  bindVpick();trBind(V);document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{S.vid=+b.dataset.go;save();watch();});
@@ -659,10 +659,10 @@ function anyB64(res){const seen=new Set(),c=[];const walk=v=>{if(v==null)return;
 async function playDrive(V){const k=V.yt;if(VBUSY[k])return;VBUSY[k]=1;VSTAT[k]='Loading “'+V.title+'” from Google Drive. Large videos can take up to a minute…';watch();
  try{const ids=VPARTS[k]||[V.dr],bufs=[];
   for(let i=0;i<ids.length;i++){if(ids.length>1){VSTAT[k]='Loading “'+V.title+'” from Google Drive: part '+(i+1)+' of '+ids.length+'…';const m=$('#xmsg');if(m&&(VIDS[S.vid]||{}).yt===k)m.textContent=VSTAT[k];}
-   const res=await driveCall('download_file_content',{fileId:ids[i]});const b=i===0?vidB64(res):anyB64(res);if(!b)throw{code:'not_video'};
-   const s=atob(b.replace(/-/g,'+').replace(/_/g,'/'));const u=new Uint8Array(s.length);for(let j=0;j<s.length;j++)u[j]=s.charCodeAt(j);bufs.push(u);}
+   const f=await pupG().file(ids[i]);const u=new Uint8Array(await f.blob.arrayBuffer());
+   if(i===0&&!/ftyp|moov|mdat/.test(String.fromCharCode(...u.slice(0,16))))throw{code:'not_video'};bufs.push(u);}
   if(LOCALV[k])URL.revokeObjectURL(LOCALV[k]);LOCALV[k]=URL.createObjectURL(new Blob(bufs,{type:'video/mp4'}));delete VSTAT[k];}
- catch(e){VSTAT[k]=(e&&e.code==='not_video')?'Google Drive answered, but not with a video file. Pick a downloaded copy instead.':(e&&e.code==='response_too_large')?'This video is too large to load through the Google Drive connector. Download it from Drive and pick it with “Play a File From My Computer”.':(e&&e.code==='tool_error'&&/10\s*MB|too large|limit/i.test(String(e.message||'')))?'Google Drive only sends files under 10 MB through the connector, and this video is larger. Pick a downloaded copy with “Play a File From My Computer”.':(e&&e.code==='unavailable')?'Google Drive can’t be reached from this view. Open the prototype on claude.ai, or pick a downloaded copy.':derr(e);}
+ catch(e){VSTAT[k]=(e&&e.code==='not_video')?'Google Drive answered, but not with a video file. Pick a downloaded copy instead.':derr(e);}
  finally{delete VBUSY[k];}
  if((VIDS[S.vid]||{}).yt===k&&view()==='watch')watch();}
 function vnorm(s){return String(s).toLowerCase().replace(/\.[a-z0-9]+$/,'').replace(/\[[^\]]*\]/g,'').replace(/labor/g,'labour').replace(/[^a-z0-9]+/g,'');}
@@ -1081,7 +1081,7 @@ async function bulkLoad(files,say){let nr=0,nf=0;const miss=[];
   if(!hit){miss.push(f.name);continue;}
   const [w,r]=hit,k=tKey(w,r.id);say(`Storing ${f.name}…`);await pdfPut(k,f);delete CONV[k];CONVFAIL.delete(k);try{await pdfDel('conv:'+k)}catch(e){}nr++;}
  return{nr,nf,miss};}
-/* ---------- Google Drive (each viewer's own Google Drive connector) ---------- */
+/* ---------- Google Drive (through the course's own Google connection: site/google.js) ---------- */
 const DRIVE_FOLDER='1NpY3TO5n0fgpSgal2egVno-Pm1wZjCn_';
 /* ---------- Course Syllabus Google Doc: the course lead copies its first tab into the app ---------- */
 const SYLDOC='1xN0g1jsBZ5LbOV7r5FD6e5pZdSUlGKG9GvFeOuYN8Z0';
@@ -1150,9 +1150,15 @@ function rlPlan(i,docList){const A=sylR(i).map(r=>({...r})),used=new Set(),pair=
  A.forEach((a,x)=>{if(!used.has(x))ch.push({lab:`Week ${i+1}: reading removed`,a:rlDesc(a),b:'',rm:true});});
  if(!ch.length&&next.map(r=>r.id).join()!==A.map(r=>r.id).join())ch.push({lab:`Week ${i+1}: reading order`,a:A.map(rTitle).join('\n'),b:next.map(rTitle).join('\n')});
  return{next,ch};}
-async function sdocRead(){const m=await mcpNS();if(!m)throw{code:'unavailable'};const r=await m.callTool('Google Docs','read_doc',{documentId:SYLDOC});let p=r&&r.payload;if(typeof p==='string'){try{p=JSON.parse(p);}catch(e){}}
- if(p&&Array.isArray(p.content)){for(const c of p.content){if(c&&c.type==='text'){try{p=JSON.parse(c.text);break;}catch(e){}}}}return p;}
-function sdocBox(){if(!LEAD())return'';return`<div class="qbox" style="margin-bottom:12px"><h3 style="margin:0 0 6px">Course Syllabus Document</h3><p class="muted" style="margin:0 0 8px">The <a href="https://docs.google.com/document/d/${SYLDOC}/edit" target="_blank" rel="noopener">Course Syllabus</a> Google Doc holds the course title and each week’s title, subtitle, topics and learning objectives on its first tab, and each week’s readings on its Reading List tab. Syncing works both ways: edits made in the document come into the app, and edits made here are written back to the document. Bold, italics, underline and green or red text in topics and learning objectives carry over both ways.${G.sdocAt?` Last synced ${esc(new Date(G.sdocAt).toLocaleString())}.`:''}</p><div class="row"><button class="pri" id="ysdoc">Sync with Course Syllabus</button></div><p class="muted" id="ysdocm" aria-live="polite" style="margin:6px 0 0"></p></div>`;}
+async function sdocRead(){return await pupG().call('doc_get',{id:SYLDOC});}
+/* the course's one Google connection, made by the Course Lead (see site/google.js) */
+function ggBind(){const st=$('#ggSt'),c=$('#ggC'),d=$('#ggD'),m=$('#ggM');if(!st||!window.pupGoogle)return;pupGoogle.prepare();
+ pupGoogle.status(true).then(r=>{if(!$('#ggSt'))return;if(r.connected){st.textContent=`Connected as ${r.email||'a Google account'}${r.connected_at?' since '+new Date(r.connected_at).toLocaleDateString():''}. Everyone in the course gets the reading PDFs, video copies and slide decks from Drive through this account, and staff sync the Course Syllabus and speaker notes through it. Only files inside the Political Economy 101 Drive folder are shown.`;c.textContent='Reconnect';d.hidden=false;}
+  else{st.textContent='Not connected yet. Until it is, nobody sees the course’s Drive files (reading PDFs, video copies, slide decks) and the Course Syllabus sync can’t run. Connect a Google account that can open the Political Economy 101 Drive folder and edit the Course Syllabus Doc. Google may warn that it hasn’t verified the app; choose Advanced, then continue.';c.textContent='Connect Google Drive';d.hidden=true;}},
+  e=>{st.textContent=derr(e);});
+ c.onclick=()=>{m.textContent='Finish in Google’s window…';c.disabled=true;pupGoogle.connect().then(r=>{m.textContent=`Connected as ${r.email||'your Google account'}.`;ggBind();},e=>{m.textContent=derr(e);}).finally(()=>{c.disabled=false;});};
+ d.onclick=()=>{d.disabled=true;pupGoogle.disconnect().then(()=>{m.textContent='Disconnected. The course’s Drive files are hidden until you connect again.';ggBind();},e=>{m.textContent=derr(e);}).finally(()=>{d.disabled=false;});};}
+function sdocBox(){if(!LEAD())return'';return`<div class="qbox" style="margin-bottom:12px"><h3 style="margin:0 0 6px">Google Drive</h3><p class="muted" id="ggSt" style="margin:0 0 8px">Checking the course’s Google connection…</p><div class="row"><button class="pri" id="ggC">Connect Google Drive</button><button id="ggD" hidden>Disconnect</button></div><p class="muted" id="ggM" aria-live="polite" style="margin:6px 0 0"></p></div><div class="qbox" style="margin-bottom:12px"><h3 style="margin:0 0 6px">Course Syllabus Document</h3><p class="muted" style="margin:0 0 8px">The <a href="https://docs.google.com/document/d/${SYLDOC}/edit" target="_blank" rel="noopener">Course Syllabus</a> Google Doc holds the course title and each week’s title, subtitle, topics and learning objectives on its first tab, and each week’s readings on its Reading List tab. Syncing works both ways: edits made in the document come into the app, and edits made here are written back to the document. Bold, italics, underline and green or red text in topics and learning objectives carry over both ways.${G.sdocAt?` Last synced ${esc(new Date(G.sdocAt).toLocaleString())}.`:''}</p><div class="row"><button class="pri" id="ysdoc">Sync with Course Syllabus</button></div><p class="muted" id="ysdocm" aria-live="polite" style="margin:6px 0 0"></p></div>`;}
 /* ---------- two-way sync with the Course Syllabus Doc ---------- */
 const SD_INTRO0="The course lead’s “Sync with Course Syllabus” button in the app keeps this document and the app in step, both ways: edits made here go into the app, and edits made in the app are written back here. Keep each week as a “Week N: Title” heading, followed by the week’s subtitle as a plain paragraph, then “Topics” and “Learning Objectives” headings with one item per line. In topics and learning objectives, green text (#28c840) marks a key concept to master, red text (#ff6b4d) marks a contradiction, an antagonism or something capitalism conceals, bold marks a formula or notation, and italics mark the title of a work. These carry into the app both ways.";
 const SD_INTRO1='The “Sync with Course Syllabus” button in the app keeps this tab and the app’s readings in step, both ways. Keep each week as a “Week N: Title” heading. List each reading as a bulleted title, with its details indented under it in this order: Chapters, Type, Author, Book, Version, Pages, Level and Link. Leave a detail empty after its colon when it doesn’t apply. Type is one of Book, Chapter(s) of a book, Excerpt, Essay, Journal article, News article, Pamphlet, Speech or lecture, Letter or Other. For a chapter or an excerpt, the title is the book’s short name (Capital, Volume I; Grundrisse; Shanghai Textbook; Wages, Price and Profit), Chapters names the chapters or sections assigned, and Book is the book’s full title; the app shows a reading as “Short name — Chapters”, and an excerpt as “Short name — Excerpt from Chapters”. Pages is the page count, then the printed pages in brackets, like “26 pages (pp. 16–41)”. Level is All levels, Beginner, Intermediate or Advanced. Link is the reading’s one link: its PDF in Google Drive, or else the website the text comes from.';
@@ -1202,11 +1208,11 @@ function sdBuildReqs(doc){const tabs=sdocFind(doc,'tabs')||[];const all=[];const
    [['Chapters',r.chapters||''],['Type',((RTYPES.find(x=>x[0]===r.type)||[])[1])||''],['Author',r.author||''],['Book',inBook(r.type)?(r.book||''):''],['Version',r.version||''],['Pages',(r.pages?r.pages+' pages':'')+(r.printed?` (pp. ${r.printed})`:'')],['Level',((LVLS.find(x=>x[0]===r.level)||[])[1])||'All levels'],['Link',href]].forEach(([k,v])=>L1.push({t:`${k}: ${v}`.trim(),style:'N',bullet:1,link:k==='Link'&&v?v:null}));});});
   R=R.concat(sdTabReqs(tR.tabProperties.tabId,endOf(tR),L1));}
  return R;}
-async function sdWrite(doc){const m=await mcpNS();if(!m)throw{code:'unavailable'};const rev=sdocFind(doc,'revisionId');const args={documentId:SYLDOC,requests:sdBuildReqs(doc)};if(rev)args.writeControl={requiredRevisionId:rev};
- const r=await m.callTool('Google Docs','update_doc',args);const p=r&&r.payload;const txt=typeof p==='string'?p:JSON.stringify(p||r||'');if(/"errors"\s*:\s*\[\s*\{|error/i.test(txt)&&!/"errors"\s*:\s*\[\s*\]/.test(txt))throw new Error(txt.slice(0,300));return r;}
+async function sdWrite(doc){const rev=sdocFind(doc,'revisionId');const args={id:SYLDOC,requests:sdBuildReqs(doc)};if(rev)args.writeControl={requiredRevisionId:rev};
+ return await pupG().call('doc_update',args);}
 function sdSnap(){const w={};SD.forEach((_,i)=>{w[i+1]=sdAppVals(i);});return{title:CT(),w};}
 async function sdocSync(){const b=$('#ysdoc'),msg=$('#ysdocm');if(!b)return;b.disabled=true;msg.textContent='Reading the Course Syllabus document…';
- let raw,d;try{raw=await sdocRead();d=sdocParse(raw);}catch(e){b.disabled=false;msg.textContent=e&&e.code==='unavailable'?'The Google Docs connector isn’t available here. Open this page in Claude with Google Docs connected and allowed.':`Couldn’t read the document${e&&e.message?': '+e.message:''}.`;return;}
+ let raw,d;try{raw=await sdocRead();d=sdocParse(raw);}catch(e){b.disabled=false;msg.textContent=`Couldn’t read the document. ${derr(e)}`;return;}
  b.disabled=false;if(!d.weeks.length&&d.title==null){msg.textContent='No “Week N: Title” headings were found on the first tab, so nothing was changed.';return;}
  const base=G.sdocBase||null,items=[];if(base&&base.w)Object.values(base.w).forEach(w=>{if(!w||!w.reads)return;w.reads=w.reads.split('\n').map(x=>{let a;try{a=JSON.parse(x);}catch(e){return x;}if(a.length>9)return x;const r=rMig({title:a[0],type:a[1],author:a[2],book:a[3],version:a[4],pages:a[5],printed:a[6],level:a[7],link:a[8]});return JSON.stringify([r.title,a[1],a[2],a[3],a[4],a[5],a[6],a[7],a[8],r.chapters||'']);}).join('\n');});const extra=d.weeks.filter(w=>w.n<1||w.n>SD.length).map(w=>w.n);
  const cmp=(lab,f,i,dv,av,bv)=>{if(dv==null||dv===av)return;let dir;if(bv!=null&&dv===bv)dir='push';else if(bv!=null&&av===bv)dir='pull';else dir='both';items.push({lab,f,i,dv,av,dir,pick:'doc'});};
@@ -1229,7 +1235,7 @@ async function sdocSync(){const b=$('#ysdoc'),msg=$('#ysdocm');if(!b)return;b.di
   buildSD();saveG();
   /* 2. write back to the document when anything there differs from the app now */
   const needWrite=legacy||items.some(x=>x.pick==='app');let wrote=false,werr='';
-  if(needWrite&&!extra.length){$('#sdm').textContent='Writing to the Course Syllabus document…';try{const fresh=await sdocRead();await sdWrite(fresh);wrote=true;}catch(e){werr=e&&e.code==='unavailable'?'the Google Docs connector isn’t available here':(e&&e.message)||'unknown error';}}
+  if(needWrite&&!extra.length){$('#sdm').textContent='Writing to the Course Syllabus document…';try{const fresh=await sdocRead();await sdWrite(fresh);wrote=true;}catch(e){werr=derr(e);}}
   if(!werr){G.sdocBase=sdSnap();G.sdocAt=Date.now();}saveG();strip();header(CUR);closeM();syllabus();
   const m2=$('#ysdocm');if(m2)m2.textContent=werr?`Updated the app (${pulled} item${pulled===1?'':'s'}), but couldn’t write to the document: ${werr}. Try again.`:`Synced. ${pulled} item${pulled===1?'':'s'} came into the app${wrote?', and the document was updated from the app':''}.`;};}
 
@@ -1239,23 +1245,19 @@ const DRV='Google Drive';
 const driveIdOf=s=>{s=String(s||'').trim();if(!s)return null;const m=/\/d\/([A-Za-z0-9_-]{10,})/.exec(s)||/[?&]id=([A-Za-z0-9_-]{10,})/.exec(s);if(m)return m[1];return /^[A-Za-z0-9_-]{20,}$/.test(s)?s:null;};
 const driveUrl=id=>`https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
 function rDrive(R){if(!R)return null;if('drive' in R)return driveIdOf(R.drive);const m=/^(w\d\d-[a-z0-9]+)-/i.exec(R.file||'');return m&&DRIVE_IDS[m[1].toLowerCase()]||null;}
-let MCPP=null;const mcpNS=()=>MCPP||(MCPP=(window.claude&&typeof claude.use==='function'?claude.use('mcp'):Promise.resolve(null)).catch(()=>null));
-function pdfB64(res){const seen=new Set(),c=[];const walk=v=>{if(v==null)return;if(typeof v==='string'){if(v.length>64)c.push(v);return;}if(typeof v!=='object'||seen.has(v))return;seen.add(v);(Array.isArray(v)?v:Object.values(v)).forEach(walk);};
- walk(res&&res.payload);walk(res&&res.structuredContent);walk(res&&res.content);
- for(let s of c){s=s.trim();if(s[0]==='{'){try{const r=pdfB64({payload:JSON.parse(s)});if(r)return r;}catch(e){}}s=s.replace(/^data:[^,]*,/,'').replace(/\s+/g,'');if(s.startsWith('JVBER'))return s;}return null;}
-const DERR={needs_reauth:'Google Drive needs reconnecting. Reconnect it in claude.ai Settings → Connectors, then try again.',server_not_connected:'Google Drive isn’t connected for you. Add it in claude.ai Settings → Connectors, or load the PDFs from your computer instead.',selection_required:'You have more than one Google Drive connector. Choose one when Claude asks, then try again.',not_in_manifest:'Google Drive is turned off for this page. Allow it in the page’s connector settings, or load the PDFs from your computer.',approval_required:'Reading from Google Drive needs your approval. Try again and choose Allow.',blocked_by_policy:'Your organization blocks this Google Drive tool here.',response_too_large:'This PDF is too large to fetch through the connector. Download it from Drive and upload it here instead.',tool_error:'Google Drive couldn’t send this file. Check that your Google account can open it.',not_pdf:'That Drive file isn’t a PDF.',unavailable:'This view can’t use your connectors. Open the prototype on claude.ai, or load the PDFs from your computer.'};
-const derr=e=>DERR[e&&e.code]||('Could not reach Google Drive'+(e&&e.message?': '+e.message:'.'));
-async function driveCall(tool,input){const m=await mcpNS();if(!m)throw{code:'unavailable'};try{return await m.callTool(DRV,tool,input)}catch(e){if(e&&e.retryable){await new Promise(r=>setTimeout(r,Math.min(e.retryAfterMs||0,15000)+800+Math.random()*800));return await m.callTool(DRV,tool,input);}throw e;}}
-async function driveFetch(id,name){const res=await driveCall('download_file_content',{fileId:id});const b=pdfB64(res);if(!b)throw{code:'not_pdf'};
- const s=atob(b.replace(/-/g,'+').replace(/_/g,'/'));const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new File([u],name||'reading.pdf',{type:'application/pdf'});}
-async function driveTitle(id){try{const r=await driveCall('get_file_metadata',{fileId:id,excludeContentSnippets:true});const p=r&&r.payload;const t=p&&(p.title||p.name||(p.file&&(p.file.title||p.file.name)));return typeof t==='string'?t:null;}catch(e){return null}}
+const pupG=()=>{if(!window.pupGoogle)throw{code:'not_set_up'};return window.pupGoogle;};
+const DERR={not_pdf:'That Drive file isn’t a PDF.'};
+const derr=e=>DERR[e&&e.code]||(window.pupGoogle?pupGoogle.explain(e):'The course’s Google service isn’t available.');
+
+async function driveFetch(id,name){const f=await pupG().file(id);const h=new Uint8Array(await f.blob.slice(0,5).arrayBuffer());if(String.fromCharCode(...h)!=='%PDF-')throw{code:'not_pdf'};return new File([f.blob],name||f.name||'reading.pdf',{type:'application/pdf'});}
+async function driveTitle(id){try{const r=await pupG().call('meta',{id});return typeof r.name==='string'?r.name.replace(/\.pdf$/i,''):null;}catch(e){return null}}
 const DRIVING={},DRIVEFAIL={};
 async function ensurePdf(n,R){const k=tKey(n,R.id);let b=null;try{b=await pdfGet(k)}catch(e){}if(b)return b;const id=rDrive(R);if(!id)return null;
  if(!DRIVING[k])DRIVING[k]=(async()=>{const f=await driveFetch(id,R.file||slugify(rTitle(R))+'.pdf');await pdfPut(k,f);delete CONV[k];CONVFAIL.delete(k);delete DRIVEFAIL[k];return f;})().catch(e=>{DRIVEFAIL[k]=derr(e);throw e;}).finally(()=>{delete DRIVING[k];});
  return DRIVING[k];}
 async function driveLoadAll(say){let nr=0,nf=0;const bad=[];const todo=[];SD.forEach((d,w)=>sylR(w).forEach(r=>{if(rDrive(r)&&!PDFKEYS.has(tKey(w,r.id)))todo.push([w,r]);}));
  const fms=Object.keys(FMSRC).filter(s=>DRIVE_IDS['fm-'+s]&&!PDFKEYS.has('fm:'+s));let i=0;const all=todo.length+fms.length;
- for(const [w,r] of todo){say(`Fetching ${++i} of ${all} from Google Drive: ${rTitle(r)}…`);try{await ensurePdf(w,r);nr++;}catch(e){bad.push(`${rTitle(r)} (${derr(e)})`);if(['unavailable','server_not_connected','needs_reauth','not_in_manifest','approval_required','blocked_by_policy','selection_required'].includes(e&&e.code))return{nr,nf,bad,stop:derr(e)};}}
+ for(const [w,r] of todo){say(`Fetching ${++i} of ${all} from Google Drive: ${rTitle(r)}…`);try{await ensurePdf(w,r);nr++;}catch(e){bad.push(`${rTitle(r)} (${derr(e)})`);if(['not_connected','needs_reconnect','signed_out','not_deployed','not_set_up','offline'].includes(e&&e.code))return{nr,nf,bad,stop:derr(e)};}}
  for(const s of fms){say(`Fetching ${++i} of ${all} from Google Drive: front matter of ${FMSRC[s]}…`);try{await pdfPut('fm:'+s,await driveFetch(DRIVE_IDS['fm-'+s],`front-matter-${s}.pdf`));nf++;}catch(e){bad.push(`front matter of ${FMSRC[s]} (${derr(e)})`);}}
  return{nr,nf,bad};}
 const LVLS=[['beginner','Beginner'],['intermediate','Intermediate'],['advanced','Advanced']];
@@ -1312,7 +1314,7 @@ async function pdfToParas(file,onp){const L=await pdfjs();const pdf=await L.getD
 let sylW=null;
 function syllabus(){if(!FAC()){location.hash='overview';return;}if(sylW==null||sylW>=SD.length)sylW=CUR;const n=sylW,RS=sylR(n);
  $('#main').innerHTML=`<h2>Syllabus</h2><p class="muted" style="margin-top:0">Edit the course title and its weeks: add, remove or reorder weeks, and change each week’s title, introductory questions and topics. Change the readings for any week and mark each one Beginner, Intermediate or Advanced. Participants see the level beside each reading. Upload a reading’s PDF to convert it into the text participants read, listen to and annotate, then check the result. Add or remove each reading’s Historical Context here; readers only see its button once it has content. Changes reach participants right away.</p>
- <div class="qbox" style="margin-bottom:12px"><h3 style="margin:0 0 6px">Course PDFs</h3><p class="muted" style="margin:0 0 8px">Each reading has its own PDF with only the assigned pages, and each book has a front-matter PDF (title page, publishing details and contents). Select all of them at once. Each file is matched to its reading by its name and stored in this browser, and a reading’s text is converted the first time it is opened. PDF exports from the reader start with the book’s front matter.</p><p class="muted" style="margin:0 0 8px">Every reading is linked to its PDF in the <a href="https://drive.google.com/drive/folders/${DRIVE_FOLDER}" target="_blank" rel="noopener">Reading PDFs</a> folder in Google Drive. A reading’s PDF is fetched through your Google Drive connector the first time it is opened, or fetch them all now. Files on your computer work too.</p><div class="row"><button class="pri" id="ydrv">Fetch all from Google Drive</button><button id="ybulk">Load PDFs from this computer…</button><input type="file" id="ybulkf" accept="application/pdf,.pdf" multiple hidden></div><p class="muted" id="ybulkm" aria-live="polite" style="margin:6px 0 0">${pdfSummary()}</p></div>
+ <div class="qbox" style="margin-bottom:12px"><h3 style="margin:0 0 6px">Course PDFs</h3><p class="muted" style="margin:0 0 8px">Each reading has its own PDF with only the assigned pages, and each book has a front-matter PDF (title page, publishing details and contents). Select all of them at once. Each file is matched to its reading by its name and stored in this browser, and a reading’s text is converted the first time it is opened. PDF exports from the reader start with the book’s front matter.</p><p class="muted" style="margin:0 0 8px">Every reading is linked to its PDF in the <a href="https://drive.google.com/drive/folders/${DRIVE_FOLDER}" target="_blank" rel="noopener">Reading PDFs</a> folder in Google Drive. A reading’s PDF is fetched from Drive through the course’s Google connection the first time it is opened, or fetch them all now. Files on your computer work too.</p><div class="row"><button class="pri" id="ydrv">Fetch all from Google Drive</button><button id="ybulk">Load PDFs from this computer…</button><input type="file" id="ybulkf" accept="application/pdf,.pdf" multiple hidden></div><p class="muted" id="ybulkm" aria-live="polite" style="margin:6px 0 0">${pdfSummary()}</p></div>
  ${sdocBox()}
  ${courseHtml(n)}
  ${RS.length?'':'<p class="muted">No readings this week yet.</p>'}
@@ -1359,7 +1361,7 @@ function syllabus(){if(!FAC()){location.hash='overview';return;}if(sylW==null||s
  document.querySelectorAll('[data-ydr]').forEach(el=>el.onchange=()=>{const i=+el.dataset.ydr,v=el.value.trim(),drv=v&&/(drive|docs)\.google\.com\//i.test(v),id=drv?driveIdOf(v):'';if(v&&drv&&!id){$('#ym'+i).textContent='That doesn’t look like a Google Drive file link. Use the link from Share or the address bar, e.g. https://drive.google.com/file/d/…/view.';return;}if(v&&!drv&&!okUrl(v)){$('#ym'+i).textContent='The link must be a Google Drive file link or start with http:// or https://.';return;}
   const a=copy(),r=a[i];if(!drv){const had=!!rDrive(r);r.drive='';r.url=v;setSyl(n,a);if(had)dropText(n,r.id);syllabus();return;}r.url='';if((rDrive(r)||'')===id){setSyl(n,a);syllabus();return;}r.drive=id||'';setSyl(n,a);const k=tKey(n,r.id);delete DRIVEFAIL[k];dropText(n,r.id);syllabus();if(id){const m=$('#ym'+i);if(m)m.textContent='Linked. The PDF is fetched from Google Drive the first time the reading is opened.';}});
  document.querySelectorAll('[data-ydf]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.ydf,r=sylR(n)[i],m=$('#ym'+i);b.disabled=true;m.textContent='Fetching the PDF from Google Drive…';try{await ensurePdf(n,r);syllabus();const m2=$('#ym'+i);if(m2)m2.textContent='Fetched. Its text is converted the first time the reading is opened.';}catch(e){m.textContent=derr(e);b.disabled=false;}});
- {const sb=$('#ysdoc');if(sb)sb.onclick=sdocSync;}
+ {const sb=$('#ysdoc');if(sb)sb.onclick=sdocSync;ggBind();}
  $('#ydrv').onclick=async()=>{const b=$('#ydrv'),m=$('#ybulkm');b.disabled=true;try{const r=await driveLoadAll(t=>m.textContent=t);syllabus();const m2=$('#ybulkm');if(m2)m2.textContent=(r.stop?r.stop+' ':'')+`Fetched ${r.nr} reading PDF${r.nr===1?'':'s'} and ${r.nf} front-matter file${r.nf===1?'':'s'}.${r.bad.length&&!r.stop?` Not fetched: ${r.bad.join('; ')}.`:''} ${pdfSummary()}`;}catch(x){m.textContent=derr(x);b.disabled=false;}};
  $('#ybulk').onclick=()=>$('#ybulkf').click();
  $('#ybulkf').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;const m=$('#ybulkm');try{const r=await bulkLoad(fs,t=>m.textContent=t);syllabus();const m2=$('#ybulkm');if(m2)m2.textContent=`Loaded ${r.nr} reading PDF${r.nr===1?'':'s'} and ${r.nf} front-matter file${r.nf===1?'':'s'}.${r.miss.length?` Not matched: ${r.miss.join(', ')}.`:''} ${pdfSummary()}`;}catch(x){m.textContent='Could not store the files: '+x.message;}};
@@ -1646,7 +1648,7 @@ function setSlides(n,arr){G.slides=G.slides||{};G.slides[SD[n].k]=arr;saveG();}
 let SLI=0;const SWHO=()=>FAC()?'f:'+ME():'p:You';
 /* DeckCraft viewer: shows the real slides (pptx) with storytold/deckcraft's web build, in slide-show reading view */
 const DC={st:'idle',p:null,cur:null,host:null,want:null,busy:false};window.__dc=DC;
-function dcSrc(s){if(!s)return null;const de=s.deck&&DSTORE.get(s.deck);if(de)return'idb:'+de.idb;if(s.kind==='gslides'&&/^gs\d+$/.test(s.deck||''))return'decks/s'+String(s.deck.slice(2)).padStart(2,'0')+'.pptx.b64.txt';if(s.kind==='pptx'&&s.src)return s.src;return null;}
+function dcSrc(s){if(!s)return null;const de=s.deck&&DSTORE.get(s.deck);if(de)return'idb:'+de.idb;if(s.kind==='gslides'&&s.pid)return'gdrive:'+s.pid;if(s.kind==='gslides'&&/^gs\d+$/.test(s.deck||''))return'decks/s'+String(s.deck.slice(2)).padStart(2,'0')+'.pptx.b64.txt';if(s.kind==='pptx'&&s.src)return s.src;return null;}
 function dcIdx(s){if(s.n)return s.n-1;if(s.kind==='gslides')return(s.n||1)-1;const m=/-(\d+)$/.exec(s.id||'');return m?+m[1]-1:0;}
 function dcHostEl(){if(DC.host)return DC.host;const h=document.createElement('div');h.id='dcHost';h.innerHTML='<canvas id="deckcraft_canvas" data-host="page" tabindex="-1" aria-hidden="true"></canvas><div id="deckcraft_loading" class="dcload">Loading the slide viewer…</div>';const park=document.createElement('div');park.id='dcPark';park.appendChild(h);document.body.appendChild(park);DC.host=h;return h;}
 function dcMsg(t){const L=$('#dcLoadT');if(L&&t){L.textContent=t;return;}const m=$('#dcMsg');if(m)m.textContent=t||'';}
@@ -1666,7 +1668,12 @@ async function dcFonts(){try{dcMsg('Loading the slide fonts…');const list=awai
  await Promise.all(list.map(async f=>{try{const b=await (await fetch('fonts/'+f)).blob();const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(',')[1]);fr.readAsDataURL(b);});await window.deckcraft.execute('font.add',{data});}catch(e){}}));}catch(e){}}
 async function dcCount(){try{const d=await window.deckcraft.docInspect({});const sl=d&&(d.slides||(d.result&&d.result.slides)||(d.document&&d.document.slides));return Array.isArray(sl)?sl.length:(typeof sl==='number'?sl:-1);}catch(e){return-1;}}
 function dcB64(s){const bin=atob(s.replace(/\s+/g,''));const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u;}
+/* a Google Slides deck, exported as .pptx by the course's server; kept in this browser for a day */
+async function dcDrive(pid){const k='deck:'+pid;let c=null;try{c=await pdfGet(k)}catch(e){}if(c&&c.buf&&Date.now()-c.t<864e5)return c.buf;
+ try{dcMsg('Loading the slides from Google Drive…');const f=await pupG().file(pid);const buf=await f.blob.arrayBuffer();pdfPut(k,{t:Date.now(),buf}).catch(()=>{});return buf;}
+ catch(e){if(c&&c.buf)return c.buf;throw Error(derr(e));}}
 async function dcBytes(src){if(src.startsWith('idb:')){const b=await pdfGet(src.slice(4));if(!b)throw Error('This browser no longer has the PowerPoint file. Upload it again in the Syllabus.');return await b.arrayBuffer();}
+ if(src.startsWith('gdrive:'))return await dcDrive(src.slice(7));
  const r=await fetch(src);if(!r.ok)throw Error('Could not load the slide file.');return src.endsWith('.b64.txt')?dcB64(await r.text()).buffer:await r.arrayBuffer();}
 async function dcOpen(src){if(DC.cur===src)return;const bytes=await dcBytes(src);const cv=DC.host.querySelector('canvas');
  try{await window.deckcraft.request('show.end',{});}catch(e){}
@@ -1680,24 +1687,16 @@ async function dcShow(s){if(ED.on)return;const src=dcSrc(s);DC.want={src,i:dcIdx
   const slot=$('#dcSlot');if(slot)slot.classList.add('on');dcLoadOff();dcMsg('');}
  catch(e){DC.busy=false;throw e;}DC.busy=false;}
 function dcPlace(){if(ED.on)return;const slot=$('#dcSlot');const h=dcHostEl();if(slot){slot.appendChild(h);}else{$('#dcPark').appendChild(h);}}
-/* Google Slides speaker-notes sync through the viewer's own Google Slides connector */
-const GS={m:undefined,seen:{},busy:{}};
-async function gsMcp(){if(GS.m!==undefined)return GS.m;try{GS.m=(window.claude&&window.claude.use)?await window.claude.use('mcp'):null;}catch(e){GS.m=null;}return GS.m;}
+/* Google Slides speaker-notes sync through the course's Google connection (staff only) */
+const GS={seen:{},busy:{}};
 function gsFind(o,k,d=0){if(!o||typeof o!=='object'||d>6)return null;if(Array.isArray(o[k]))return o[k];for(const v of Object.values(o)){const r=gsFind(v,k,d+1);if(r)return r;}return null;}
 const gsNorm=t=>(t||'').replace(/\n/g,'\n').replace(/\r/g,'').replace(/\s+$/,'');
-async function gsRead(pid){const m=await gsMcp();if(!m)throw Object.assign(Error('no connector'),{code:'unavailable'});
- const r=await m.callTool('Google Slides','read_presentation',{presentationId:pid,fields:['slides(objectId,slideProperties.notesPage(notesProperties,pageElements(objectId,shape.text.textElements.textRun.content)))']});
- let p=r&&r.payload;if(typeof p==='string'){try{p=JSON.parse(p);}catch(e){}}
- if(p&&Array.isArray(p.content)){for(const c of p.content){if(c&&c.type==='text'){try{p=JSON.parse(c.text);break;}catch(e){}}}}
+async function gsRead(pid){
+ const p=await pupG().call('slides_get',{id:pid,fields:['slides(objectId,slideProperties.notesPage(notesProperties,pageElements(objectId,shape.text.textElements.textRun.content)))']});
  const sl=gsFind(p,'slides')||[];
  return sl.map(s=>{const np=(s.slideProperties||{}).notesPage||{};const nid=(np.notesProperties||{}).speakerNotesObjectId;const el=(np.pageElements||[]).find(e=>e.objectId===nid);
   const text=((el&&el.shape&&el.shape.text&&el.shape.text.textElements)||[]).map(t=>t.textRun?t.textRun.content:'').join('');return{oid:s.objectId,nid,text:gsNorm(text)};});}
-function gsErr(e){const c=e&&(e.code||(e.error&&e.error.code));
- if(c==='unavailable')return'Google Slides sync is not available in this view. Open the course in Claude with the Google Slides connector to sync notes.';
- if(c==='approval_required')return'Allow the Google Slides connector for this page to sync notes.';
- if(c==='needs_reauth')return'Sign in to Google Slides again in Claude’s connector settings to sync notes.';
- if(c==='server_not_connected')return'Connect Google Slides in Claude to sync notes with the Google Slides file.';
- return'Could not reach Google Slides just now. Notes are saved here.';}
+function gsErr(e){return'Not synced with Google Slides: '+derr(e);}
 /* Pull notes from Google; returns number of slides whose notes changed here */
 async function gsPull(n,pid,force){const key=pid;if(GS.busy[key])return 0;if(!force&&GS.seen[key]&&Date.now()-GS.seen[key]<60000)return 0;GS.busy[key]=true;
  try{const g=await gsRead(pid);GS.seen[key]=Date.now();const a=slidesOf(n).map(x=>({...x}));let ch=0;
@@ -1705,7 +1704,7 @@ async function gsPull(n,pid,force){const key=pid;if(GS.busy[key])return 0;if(!fo
   if(ch)setSlides(n,a);return ch;}finally{GS.busy[key]=false;}}
 async function gsPush(s,text){const g=await gsRead(s.pid);const gg=g.find(x=>x.oid===s.oid);if(!gg||!gg.nid)throw Object.assign(Error('slide not found in Google Slides'),{code:'missing'});
  const req=[];if(gg.text)req.push({deleteText:{objectId:gg.nid,textRange:{type:'ALL'}}});if(text)req.push({insertText:{objectId:gg.nid,insertionIndex:0,text}});if(!req.length)return;
- const m=await gsMcp();await m.callTool('Google Slides','update_presentation',{presentationId:s.pid,requests:req});GS.seen[s.pid]=Date.now();}
+ await pupG().call('slides_update',{id:s.pid,requests:req});GS.seen[s.pid]=Date.now();}
 async function saveNotes(n,id,text,msgEl){const a=slidesOf(n).map(x=>({...x}));const s=a.find(x=>x.id===id);if(!s)return;s.notes=text;setSlides(n,a);
  if(DC.cur&&DC.cur===dcSrc(s)&&window.deckcraft)window.deckcraft.execute('slide.notes',{index:dcIdx(s),text}).catch(()=>{});
  if(s.kind!=='gslides'){if(msgEl)msgEl.textContent='Saved. Everyone sees the new notes.';return;}
@@ -1802,7 +1801,7 @@ function edMerge(before,parsed,key){const used=new Set(),norm=t=>(t||'').replace
   return{...base,n:i+1,title:p.title,body:p.body,notes:p.notes,img:p.img||null};});}
 async function gsPushMany(list){const pid=list[0].pid,g=await gsRead(pid),req=[];
  for(const s of list){const gg=g.find(x=>x.oid===s.oid);if(!gg||!gg.nid)continue;if(gg.text)req.push({deleteText:{objectId:gg.nid,textRange:{type:'ALL'}}});if(s.notes)req.push({insertText:{objectId:gg.nid,insertionIndex:0,text:s.notes}});}
- if(!req.length)return;const m=await gsMcp();await m.callTool('Google Slides','update_presentation',{presentationId:pid,requests:req});GS.seen[pid]=Date.now();}
+ if(!req.length)return;await pupG().call('slides_update',{id:pid,requests:req});GS.seen[pid]=Date.now();}
 function edSave(){if(!ED.on||!window.deckcraft)return Promise.resolve(false);edListen();edSay('Saving…');
  return new Promise((res,rej)=>{const t=setTimeout(()=>{ED.saving=null;rej(Error('DeckCraft didn’t send the file.'));},60000);
   ED.saving={res:v=>{clearTimeout(t);ED.saving=null;res(v);},rej:e=>{clearTimeout(t);ED.saving=null;rej(e);}};
@@ -1833,14 +1832,14 @@ function slides(){const L=slidesOf(CUR);
   <p class="muted" id="dcMsg" aria-live="polite" style="margin:6px 0 0;min-height:1.2em"></p>
   <div class="row" style="justify-content:space-between;margin-top:10px"><button id="slp" ${SLI?'':'disabled'}>← Previous</button><span class="muted">Slide ${SLI+1} of ${L.length}</span><button id="sln" ${SLI<L.length-1?'':'disabled'}>Next →</button></div>
   <div class="slthumbs">${L.map((x,i)=>`<button data-sli="${i}" class="${i===SLI?'on':''}" aria-label="Slide ${i+1}">${i+1}<small>${esc(x.title||'Slide '+(i+1))}</small></button>`).join('')}</div></div>
- <div class="qbox" style="margin-top:16px"><h3 style="margin-top:0">Speaker Notes</h3>${s.kind==='gslides'?`<div class="row" style="align-items:center;margin:-4px 0 8px"><span class="muted" id="gsSt" aria-live="polite">Kept in sync with the Google Slides file.</span><button class="sm" id="gsChk">Check Google Slides now</button></div>`:''}${FAC()?`<textarea id="snE" style="min-height:90px" ${frz?'readonly aria-readonly="true"':''}>${esc(s.notes||'')}</textarea><div class="row"><button id="snS" ${frz?'disabled':''}>Save speaker notes</button><span class="muted" id="snM" aria-live="polite">${frz?'Frozen while someone else edits these slides.':''}</span></div>`:`<p style="white-space:pre-wrap;margin:0">${s.notes?esc(s.notes):'<span class="muted">No speaker notes for this slide.</span>'}</p>`}</div>
+ <div class="qbox" style="margin-top:16px"><h3 style="margin-top:0">Speaker Notes</h3>${s.kind==='gslides'&&FAC()?`<div class="row" style="align-items:center;margin:-4px 0 8px"><span class="muted" id="gsSt" aria-live="polite">Kept in sync with the Google Slides file.</span><button class="sm" id="gsChk">Check Google Slides now</button></div>`:''}${FAC()?`<textarea id="snE" style="min-height:90px" ${frz?'readonly aria-readonly="true"':''}>${esc(s.notes||'')}</textarea><div class="row"><button id="snS" ${frz?'disabled':''}>Save speaker notes</button><span class="muted" id="snM" aria-live="polite">${frz?'Frozen while someone else edits these slides.':''}</span></div>`:`<p style="white-space:pre-wrap;margin:0">${s.notes?esc(s.notes):'<span class="muted">No speaker notes for this slide.</span>'}</p>`}</div>
  ${S.role==='v'?'':`<div class="qbox" style="margin-top:16px"><h3 style="margin-top:0">Your Notes</h3><p class="muted" style="margin-top:0">Only you can see these unless you share them.</p><textarea id="pnT" style="min-height:90px" placeholder="Your notes on this slide">${esc(mine)}</textarea>
   <div class="row"><button id="pnA">Share with participants…</button><button id="pnF">Share with the facilitator team</button><span class="muted" id="pnM" aria-live="polite"></span></div></div>`}
  ${S.role==='v'?'':`<div class="qbox" style="margin-top:16px"><h3 style="margin-top:0">Shared Notes</h3>${shared.length?shared.map(x=>`<div class="cmt"><b>${x.who.startsWith('f:')?itag(x.who.slice(2)):esc(FAC()&&x.who==='p:You'?'You (participant view)':x.who.slice(2))}</b> <span class="muted">· ${x.aud==='people'?'shared with '+esc((x.to||[]).map(t=>t==='You'?(FAC()?'the participant view':'you'):t).join(', ')):'shared with the facilitator team'} · ${when(x.at)}</span><div style="white-space:pre-wrap">${esc(x.text)}</div>${x.who===SWHO()?`<button class="sm" data-unsh="${x.id}">Stop sharing</button>`:''}</div>`).join(''):'<p class="muted" style="margin:0">No shared notes on this slide yet.</p>'}</div>`}</div>`;
  const go=i=>{SLI=i;slides();};
  $('#slp').onclick=()=>go(SLI-1);$('#sln').onclick=()=>go(SLI+1);document.querySelectorAll('[data-sli]').forEach(b=>b.onclick=()=>go(+b.dataset.sli));
  if(FAC())$('#snS').onclick=()=>{const l=DLK.get(s.deck);if(l&&!DLK.mine(l)){slides();return;}saveNotes(CUR,s.id,$('#snE').value,$('#snM'));};
- if(s.kind==='gslides'){const st=$('#gsSt'),wk=CUR,sid=s.id;const pull=force=>{if(st)st.textContent='Checking the Google Slides file…';gsPull(wk,s.pid,force).then(ch=>{const t=new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+ if(s.kind==='gslides'&&FAC()){const st=$('#gsSt'),wk=CUR,sid=s.id;const pull=force=>{if(st)st.textContent='Checking the Google Slides file…';gsPull(wk,s.pid,force).then(ch=>{const t=new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
    if(ch&&CUR===wk&&location.hash.includes('slides')&&!['snE','pnT'].includes(document.activeElement&&document.activeElement.id)){slides();const st2=$('#gsSt');if(st2)st2.textContent=`Updated ${ch} slide${ch===1?'':'s'} from Google Slides at ${t}.`;return;}
    const st2=$('#gsSt');if(st2)st2.textContent=ch?`Google Slides has newer notes (checked ${t}). Reopen this slide to see them.`:`Matches the Google Slides file (checked ${t}).`;}).catch(e=>{const st2=$('#gsSt');if(st2)st2.textContent=gsErr(e);});};
   $('#gsChk').onclick=()=>pull(true);pull(false);}

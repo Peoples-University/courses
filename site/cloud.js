@@ -433,6 +433,8 @@ async function start() {
   members = m.data.map(x => ({ ...x, display_name: names[x.user_id] || '' }));
   me = members.find(x => x.user_id === user.id);
   if (!me) return showWaiting('pending', user.email);
+  // Read-only handles for google.js (Drive, Docs and Slides through the course's server function).
+  window.pupCloud = { get sb() { return sb; }, get me() { return me; }, get course() { return course; } };
 
   await loadAll(user.id);
   await loadRoster();
