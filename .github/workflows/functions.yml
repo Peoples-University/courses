@@ -38,12 +38,12 @@ jobs:
         run: |
           if [ -n "$GOOGLE_CLIENT_SECRET" ]; then
             supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" \
-              GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET" >/dev/null
+              GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET" --yes >/dev/null
             echo "Google client set."
           else
-            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" >/dev/null
+            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" --yes >/dev/null
             echo "::warning::GOOGLE_CLIENT_SECRET is not a repository secret yet, so the Course Lead can't connect Google Drive until it is added and this workflow is run again."
           fi
       - name: Deploy functions
         if: steps.check.outputs.ready == 'true'
-        run: supabase functions deploy google --project-ref "$SUPABASE_PROJECT_REF" --use-api
+        run: supabase functions deploy google --project-ref "$SUPABASE_PROJECT_REF" --use-api --yes
