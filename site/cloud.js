@@ -86,6 +86,19 @@ function addStyles() {
     box-shadow:0 0 0 1px var(--line,#dcd8d2);cursor:pointer}
   #acctPic img{width:100%;height:100%;object-fit:cover;display:block}
   #acctPic:focus-visible{outline:3px solid var(--y,#f6d64a);outline-offset:2px}
+  #acctWrap{position:relative;display:inline-flex}
+  #acctMenu{position:absolute;right:0;top:calc(100% + 8px);z-index:70;min-width:230px;background:var(--card,#fff);color:var(--ink,#20211f);
+    border:1px solid var(--line,#dcd8d2);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:6px;display:grid;gap:2px}
+  #acctMenu[hidden]{display:none}
+  .ispup #acctMenu{border-radius:0;background:#fff}
+  #acctMenu .am-who{display:grid;padding:8px 10px 10px;border-bottom:1px solid var(--line,#dcd8d2);margin-bottom:4px}
+  #acctMenu .am-who small{color:var(--mute,#5e5a55)}
+  #acctMenu .am-item{text-align:left;border:0;background:transparent;color:inherit;padding:9px 10px!important;border-radius:6px;font:inherit}
+  #acctMenu .am-item:hover,#acctMenu .am-item:focus-visible{background:var(--bg,#f4f3f1)}
+  #acctMenu .am-sec{display:grid;gap:6px;padding:8px 10px;border-top:1px solid var(--line,#dcd8d2);border-bottom:1px solid var(--line,#dcd8d2);margin:4px 0}
+  #acctMenu .am-lbl{font-size:.8rem;color:var(--mute,#5e5a55)}
+  #acctMenu .seg{display:flex}
+  #acctMenu .seg button{flex:1}
   #profileBox{position:fixed;inset:0;z-index:9998;background:var(--bg,#f4f3f1);overflow:auto;padding:30px 16px;font-family:Lexend,system-ui,sans-serif;color:var(--ink,#20211f)}
   #profileBox .pf{max-width:620px;margin:0 auto;background:var(--card,#fff);border:1px solid var(--line,#dcd8d2);padding:26px}
   #profileBox .pf-top{display:flex;gap:16px;align-items:center;margin-bottom:6px}
@@ -417,17 +430,59 @@ function accountBar(email) {
   const span = document.createElement('span');
   span.id = 'acct';
   span.innerHTML = (isStaff() ? `<button id="acctPeople">People${pendingCount() ? ` (${pendingCount()} waiting)` : ''}</button>` : '') +
-    `<button id="acctPic" title="${esc(me.display_name || email)}: your profile" aria-label="Your profile (${esc(me.display_name || email)})">${picHtml()}</button>`;
+    `<button id="acctPic" title="${esc(me.display_name || email)}: account menu" aria-label="Account menu (${esc(me.display_name || email)})">${picHtml()}</button>`;
   row.appendChild(span);
-  $('#acctPic').onclick = () => openProfile(email);
+  acctMenu(email);
   if (isStaff()) $('#acctPeople').onclick = openPeople;
+}
+
+// The profile circle opens a small menu: the profile page, the colour theme
+// (moved here from the header) and Sign out.
+function acctMenu(email) {
+  const pic = $('#acctPic');
+  const wrap = document.createElement('span');
+  wrap.id = 'acctWrap';
+  pic.replaceWith(wrap);
+  wrap.appendChild(pic);
+  pic.setAttribute('aria-haspopup', 'true');
+  pic.setAttribute('aria-expanded', 'false');
+  pic.setAttribute('aria-controls', 'acctMenu');
+  const menu = document.createElement('div');
+  menu.id = 'acctMenu';
+  menu.hidden = true;
+  menu.innerHTML = `<div class="am-who"><b>${esc(me.display_name || email)}</b><small>${esc(ROLE_NAME[me.role])}</small></div>
+    <button id="amProfile" class="am-item">Your profile</button>
+    <div class="am-sec" id="amTheme"><span class="am-lbl">View</span></div>
+    <button id="amOut" class="am-item">Sign out</button>`;
+  wrap.appendChild(menu);
+  const seg = document.querySelector('header.top [aria-label="Colour theme"]');
+  if (seg) $('#amTheme').appendChild(seg);
+  const items = () => [...menu.querySelectorAll('button')];
+  const open = on => {
+    menu.hidden = !on;
+    pic.setAttribute('aria-expanded', String(on));
+    if (on) (items()[0] || pic).focus();
+  };
+  pic.onclick = e => { e.stopPropagation(); open(menu.hidden); };
+  document.addEventListener('click', e => { if (!menu.hidden && !wrap.contains(e.target)) open(false); });
+  menu.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { open(false); pic.focus(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const L = items(), i = L.indexOf(document.activeElement);
+    L[(i + (e.key === 'ArrowDown' ? 1 : L.length - 1)) % L.length].focus();
+  });
+  $('#amProfile').onclick = () => { open(false); openProfile(email); };
+  $('#amOut').onclick = signOut;
 }
 function refreshPic(email) {
   const b = $('#acctPic');
   if (!b) return;
   b.innerHTML = picHtml();
-  b.title = `${me.display_name || email}: your profile`;
-  b.setAttribute('aria-label', `Your profile (${me.display_name || email})`);
+  b.title = `${me.display_name || email}: account menu`;
+  b.setAttribute('aria-label', `Account menu (${me.display_name || email})`);
+  const w = $('#acctMenu .am-who b');
+  if (w) w.textContent = me.display_name || email;
 }
 
 // ---------------------------------------------------------------- profile page
@@ -607,6 +662,61 @@ async function start() {
   if (!me) return showWaiting('pending', user.email);
   // Read-only handles for google.js (Drive, Docs and Slides through the course's server function).
   window.pupCloud = { get sb() { return sb; }, get me() { return me; }, get course() { return course; } };
+  // Natural voices made ahead for each reading (see app.js ckSync and
+  // .github/workflows/tts.yml): download a piece, check which are made, and
+  // (staff) ask the server to make missing ones.
+  window.pupTTS = {
+    async get(voice, hash) {
+      const { data, error } = await sb.storage.from('tts').download(`${course.id}/${voice}/${hash}.mp3`);
+      if (error || !data) return null;
+      return await data.arrayBuffer();
+    },
+    async status(voice, hashes) {
+      const out = {};
+      for (let i = 0; i < hashes.length; i += 1500) {
+        const { data, error } = await sb.rpc('tts_status', { c: course.id, v: voice, hashes: hashes.slice(i, i + 1500) });
+        if (error) throw error;
+        for (const r of data || []) out[r.hash] = r.status;
+      }
+      return out;
+    },
+    async ask(rows) {
+      for (let i = 0; i < rows.length; i += 500) {
+        const part = rows.slice(i, i + 500).map(r => ({ course_id: course.id, ...r }));
+        const { error } = await sb.from('tts_chunks').upsert(part, { onConflict: 'course_id,voice,hash', ignoreDuplicates: true });
+        if (error) throw error;
+      }
+      // Pieces that failed before are asked for again.
+      const byVoice = {};
+      for (const r of rows) (byVoice[r.voice] = byVoice[r.voice] || []).push(r.hash);
+      for (const [voice, hs] of Object.entries(byVoice))
+        for (let i = 0; i < hs.length; i += 150)
+          await sb.from('tts_chunks').update({ status: 'pending' }).eq('course_id', course.id).eq('voice', voice)
+            .eq('status', 'failed').in('hash', hs.slice(i, i + 150));
+    },
+  };
+  // Quiz screen log: the quiz page records each click-out here, and staff
+  // read everyone's (the database lets participants read only their own).
+  let qChain = Promise.resolve();
+  window.pupQuiz = {
+    log(week, windowAt, row) {
+      qChain = qChain.then(async () => {
+        const { error } = await sb.from('quiz_screen_log').upsert(
+          { course_id: course.id, week_key: week, user_id: me.user_id, window_at: windowAt, ...row },
+          { onConflict: 'course_id,week_key,user_id,window_at' });
+        if (error) console.warn('quiz screen log', error.message);
+      }).catch(() => {});
+      return qChain;
+    },
+    async list(week) {
+      const { data, error } = await sb.from('quiz_screen_log')
+        .select('user_id,window_at,started_at,submitted_at,away_count,away,secs,score')
+        .eq('course_id', course.id).eq('week_key', week).order('started_at');
+      if (error) throw error;
+      const name = Object.fromEntries(members.map(m => [m.user_id, m.display_name || 'Someone']));
+      return data.map(r => ({ ...r, name: name[r.user_id] || 'Someone' }));
+    },
+  };
 
   await loadAll(user.id);
   await loadRoster();

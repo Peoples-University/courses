@@ -102,3 +102,36 @@ What the function allows:
 
 The refresh token is stored in `public.google_connection`, which no signed-in
 user can read or write; only the function (service role) uses it.
+
+## Natural reading voices made ahead
+
+Each reading has two natural (Kokoro-82M) voices whose audio is made once, so
+they start straight away instead of being made in the listener's browser.
+Facilitators pick the two voices per reading in the reading's **Audio** panel
+(Emma and Michael unless changed). The fast device voice stays in the menu.
+
+How it works:
+
+1. When a facilitator or the Course Lead opens a reading, the page cuts the
+   text into the short pieces it reads aloud and asks for any piece not made
+   yet (`public.tts_chunks`, status `pending`).
+2. The **Make reading voices** workflow (`.github/workflows/tts.yml`) runs every
+   30 minutes. When pieces are waiting it speaks them on four GitHub runners
+   (free for this public repository) with `scripts/tts/generate.mjs` and stores
+   32 kbps MP3s in the private Supabase storage bucket `tts`, at
+   `<course id>/<voice>/<hash>.mp3`. Only members of the course can download
+   them. It needs no new secrets: it looks up the server key with the
+   `SUPABASE_ACCESS_TOKEN` and `SUPABASE_PROJECT_REF` secrets that
+   **Update database** already uses.
+3. Listeners download each piece as it is needed and keep it in the browser.
+   A piece that isn't made yet is made in the browser instead.
+
+Storage: about 14 MB per hour of speech per voice. A 30-page reading is
+roughly 1.5 hours, so about 40 MB for its two voices. The free Supabase plan
+holds 1 GB, enough for roughly 25 readings with two voices each; the
+Supabase dashboard shows the bucket's size under Storage.
+
+To make one reading's voices sooner, run the workflow by hand (Actions tab →
+Make reading voices → Run workflow) after opening the reading as staff.
+GitHub pauses scheduled workflows after 60 days with no commits; running it by
+hand starts it again.
