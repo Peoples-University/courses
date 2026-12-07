@@ -29,21 +29,23 @@ jobs:
           else echo "ready=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
         if: steps.check.outputs.ready == 'true'
-      - uses: supabase/setup-cli@v1
+      # npx instead of supabase/setup-cli: setup-cli looks up the latest release
+      # through GitHub's API and fails when that is rate-limited.
+      - uses: actions/setup-node@v4
         if: steps.check.outputs.ready == 'true'
         with:
-          version: latest
+          node-version: 22
       - name: Set the Google client for the function
         if: steps.check.outputs.ready == 'true'
         run: |
           if [ -n "$GOOGLE_CLIENT_SECRET" ]; then
-            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" \
+            npx --yes supabase@^2 secrets set --project-ref "$SUPABASE_PROJECT_REF" \
               GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET" --yes >/dev/null
             echo "Google client set."
           else
-            supabase secrets set --project-ref "$SUPABASE_PROJECT_REF" GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" --yes >/dev/null
+            npx --yes supabase@^2 secrets set --project-ref "$SUPABASE_PROJECT_REF" GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" --yes >/dev/null
             echo "::warning::GOOGLE_CLIENT_SECRET is not a repository secret yet, so the Course Lead can't connect Google Drive until it is added and this workflow is run again."
           fi
       - name: Deploy functions
         if: steps.check.outputs.ready == 'true'
-        run: supabase functions deploy google --project-ref "$SUPABASE_PROJECT_REF" --use-api --yes
+        run: npx --yes supabase@^2 functions deploy google --project-ref "$SUPABASE_PROJECT_REF" --use-api --yes

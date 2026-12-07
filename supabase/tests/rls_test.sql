@@ -306,6 +306,15 @@ select t.fails($$insert into public.google_connection (course_id, refresh_token)
 select t.as_user(:A);
 select t.fails('select * from public.google_connection', 'participant cannot read the stored Google token');
 reset role;
+select id as course_id from public.courses where slug = 'political-economy-101' \gset
+set role service_role;
+select count(*) >= 0 as service_role_reads_google_connection from public.google_connection;
+insert into public.google_connection (course_id, refresh_token) values (:'course_id', 'x');
+delete from public.google_connection;
+\echo '  ok: the server (service role) can read and write the stored Google token'
+reset role;
+set role authenticated;
+reset role;
 set role anon;
 select t.fails('select * from public.courses', 'anonymous visitors get nothing');
 reset role;
