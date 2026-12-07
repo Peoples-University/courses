@@ -257,7 +257,7 @@ async function saveShared(key, data) {
   BASE.set(key, s);
 }
 
-function warn(msg) {
+function warn(msg, ms = 8000) {
   console.warn(msg);
   let w = $('#cloudWarn');
   if (!w) {
@@ -267,9 +267,15 @@ function warn(msg) {
     document.body.appendChild(w);
   }
   w.textContent = msg;
+  w.style.whiteSpace = 'pre-wrap';
   clearTimeout(w._t);
-  w._t = setTimeout(() => w.remove(), 8000);
+  if (ms) w._t = setTimeout(() => w.remove(), ms);
 }
+
+// Show unexpected errors on the page, so they can be reported.
+addEventListener('error', e => warn('Something went wrong: ' + (e.message || e.error) +
+  (e.filename ? ` (${e.filename.split('/').pop()}:${e.lineno}:${e.colno})` : ''), 0));
+addEventListener('unhandledrejection', e => warn('Something went wrong: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason), 0));
 
 // Flush pending saves when leaving the page.
 addEventListener('pagehide', () => { for (const [k, t] of timers) { clearTimeout(t); save(k); } });
