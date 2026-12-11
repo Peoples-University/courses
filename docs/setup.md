@@ -35,7 +35,7 @@ GitHub's encrypted repository secrets.
    - Redirect URLs: the same address. (Before the repository was renamed to
      `courses`, this was `.../political-economy-101/`.) If the domain changes later, update
      these and the Google client's origins. Accounts are unaffected.
-6. Email links (for people without Google and for invited visitors) work with
+6. Email links (for people without Google) work with
    Supabase's built-in email. Its sending limit is low, so for a full cohort set
    a custom SMTP sender under **Authentication → Emails**.
 

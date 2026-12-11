@@ -14,7 +14,7 @@ wiki and staff tools.
 
 ## Roles
 
-Participant, Facilitator, Course Lead and Visitor. Who can see what is
+Participant, Facilitator and Course Lead. Who can see what is
 enforced by the database's row-level security rules in
 [`supabase/migrations`](supabase/migrations), not by the page. The main rules:
 
@@ -24,7 +24,6 @@ enforced by the database's row-level security rules in
 - Facilitator annotation sets are visible to everyone in the course.
 - The Class List, Evaluations, Approvals and quiz answer keys are staff-only.
 - Practice answers, quiz attempts and grades are visible to their author and staff.
-- Visitors read and watch, but cannot annotate, submit answers or take quizzes.
 - New sign-ups wait for the Course Lead's approval unless they were invited.
 
 ## Testing the privacy rules

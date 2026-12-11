@@ -27,8 +27,8 @@ const SITE_NAME = "People's University Courses";
 const urlCourse = () => (new URLSearchParams(location.search).get('course') || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
 const courseUrl = slug => location.origin + location.pathname + (slug ? '?course=' + encodeURIComponent(slug) : '');
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
-const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l', visitor: 'v' };
-const ROLE_NAME = { participant: 'Participant', facilitator: 'Facilitator', lead: 'Course Lead', visitor: 'Visitor' };
+const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l' };
+const ROLE_NAME = { participant: 'Participant', facilitator: 'Facilitator', lead: 'Course Lead' };
 
 // Per-week fields that are course settings rather than personal work.
 const WEEK_SHARED = ['states', 'unlock', 'tpls', 'prompts', 'qd', 'qwin'];
@@ -617,7 +617,7 @@ async function openPeople() {
     <table><tr><th>Name</th><th>Email</th><th>Role</th><th>Tag</th><th></th></tr>${current.map(r => `<tr>
       <td>${esc(r.display_name)}</td><td>${esc(r.email)}</td>
       <td>${isLead() && r.user_id !== me.user_id ? roleSel(r.role, r.user_id) : ROLE_NAME[r.role]}</td>
-      <td>${isLead() && r.role !== 'participant' && r.role !== 'visitor' ? `<input data-tag="${r.user_id}" value="${esc(r.tag || '')}" style="width:110px">` : esc(r.tag || '')}</td>
+      <td>${isLead() && r.role !== 'participant' ? `<input data-tag="${r.user_id}" value="${esc(r.tag || '')}" style="width:110px">` : esc(r.tag || '')}</td>
       <td>${isLead() && r.user_id !== me.user_id ? `<button data-remove="${r.user_id}">Remove</button>` : ''}</td></tr>`).join('')}</table>
     <p id="pbMsg" class="cs-msg"></p></div>`;
   const msg = t => { $('#pbMsg').textContent = t; };
