@@ -373,6 +373,77 @@ select t.ok(t.n($$select * from storage.objects where bucket_id = 'tts'$$) = 0, 
 select t.ok((select count(*) from public.tts_status((select id from public.courses where slug='political-economy-101'), 'bf_emma', array['0123456789abcdef0123456789abcdef'])) = 0,
   'an outsider learns nothing from the status check');
 
+------------------------------------------------------------------ more than one course
+reset role;
+insert into public.site_admins (email) values ('guest@example.org');
+set role authenticated;
+select t.as_user(:A);
+select t.ok((select count(*) from public.my_courses()) = 1, 'a participant''s course list shows only their own course');
+select t.ok(not public.is_site_admin(), 'a participant is not a Site Admin');
+select t.fails($$select public.create_course('Sneaky', 'sneaky', 'ana@example.org')$$, 'a participant cannot create a course');
+select t.ok(t.n('select * from public.site_admins') = 0, 'a participant cannot see the Site Admin list');
+select t.fails($$insert into public.site_admins (email) values ('ana@example.org')$$, 'a participant cannot make themself a Site Admin');
+select t.ok(t.n('select * from public.course_settings') = 0, 'a participant cannot read the course''s Drive folders and Syllabus Doc');
+select t.as_user(:L);
+select t.fails($$select public.create_course('Lead''s own', 'leads-own', 'lead@example.org')$$, 'a Course Lead who is not a Site Admin cannot create a course');
+select t.ok(t.n('select * from public.course_settings') = 1, 'the Course Lead reads their course''s settings');
+select t.ok(t.changed($$update public.course_settings set syllabus_doc = 'docABCDEFGHIJ' where course_id = (select id from public.courses where slug='political-economy-101')$$) = 1,
+  'the Course Lead can change the course''s Syllabus Doc');
+select t.as_user(:F);
+select t.ok(t.changed($$update public.course_settings set syllabus_doc = 'x' $$) = 0, 'a Facilitator cannot change the course settings');
+
+select t.as_user(:G);
+select t.ok(public.is_site_admin(), 'a Site Admin is recognised by email');
+select t.ok((select count(*) from public.my_courses()) = 2, 'a Site Admin sees every course in the list');
+select t.ok(public.create_course('Imperialism 101', 'imperialism-101', 'Lead@Example.org', array['folderAAAAAAAAAA'], 'docAAAAAAAAAA', 4) = 'imperialism-101',
+  'a Site Admin creates a blank course');
+select t.ok(public.create_course('Political Economy 102', 'political-economy-102', 'fac@example.org', '{}', null, null, 'political-economy-101') = 'political-economy-102',
+  'a Site Admin creates a course as a copy of another');
+select t.fails($$select public.create_course('Again', 'imperialism-101', 'lead@example.org')$$, 'two courses cannot share a link name');
+select t.fails($$select public.create_course('Bad', 'Bad Name!', 'lead@example.org')$$, 'a link name must be lowercase letters, numbers and hyphens');
+select t.fails($$select public.create_course('No lead', 'no-lead', 'not-an-email')$$, 'a course needs a valid Course Lead email');
+select t.ok(t.n($$select * from public.course_content where course_id = (select id from public.courses where slug='imperialism-101')$$) = 0,
+  'a Site Admin cannot read a course''s content without being in it');
+select t.ok(t.changed($$delete from public.site_admins where email = 'guest@example.org'$$) = 0, 'a Site Admin cannot remove themself');
+reset role;
+select t.ok((select jsonb_array_length(data -> 'weeks') from public.course_content c join public.courses k on k.id = c.course_id
+             where k.slug = 'imperialism-101' and c.key = 'pup-proto-global') = 4, 'the blank course starts with the weeks asked for');
+select t.ok((select count(*) from public.course_members m join public.courses k on k.id = m.course_id where k.slug in ('imperialism-101','political-economy-102')) = 0,
+  'a new course starts with no members');
+select t.ok((select count(*) from public.reading_texts x join public.courses k on k.id = x.course_id where k.slug = 'political-economy-102')
+          = (select count(*) from public.reading_texts x join public.courses k on k.id = x.course_id where k.slug = 'political-economy-101'),
+  'the copy gets the reading texts');
+select t.ok((select count(*) from public.quiz_keys x join public.courses k on k.id = x.course_id where k.slug = 'political-economy-102')
+          = (select count(*) from public.quiz_keys x join public.courses k on k.id = x.course_id where k.slug = 'political-economy-101'),
+  'the copy gets the quiz answer keys');
+select t.ok((select count(*) from public.annotations x join public.courses k on k.id = x.course_id where k.slug = 'political-economy-102') = 0,
+  'the copy gets nobody''s annotations');
+set role authenticated;
+
+select t.as_user(:L);
+select t.ok(public.join_course('imperialism-101') = 'approved', 'the invited Course Lead joins the new course on first sign-in');
+select t.ok(public.my_role((select id from public.courses where slug='imperialism-101')) = 'lead', 'and is its Course Lead');
+select t.ok((select count(*) from public.my_courses()) = 2, 'the Course Lead now lists both their courses');
+select t.ok(t.n($$select * from public.course_settings where course_id = (select id from public.courses where slug='imperialism-101')$$) = 1,
+  'the new course''s Lead reads its Drive settings');
+select t.as_user(:F);
+select t.ok(t.n($$select * from public.course_settings where course_id = (select id from public.courses where slug='imperialism-101')$$) = 0,
+  'a Facilitator of another course cannot read the new course''s settings');
+select t.ok(t.n($$select * from public.course_content where course_id = (select id from public.courses where slug='imperialism-101')$$) = 0,
+  'nor its content');
+select t.ok(public.join_course('political-economy-102') = 'approved', 'the copy''s invited Course Lead (a Facilitator elsewhere) joins it');
+select t.ok(t.n($$select * from public.course_content where course_id = (select id from public.courses where slug='political-economy-102')$$) > 0,
+  'and reads its copied content');
+select t.as_user(:A);
+select t.ok(public.join_course('imperialism-101') = 'pending', 'anyone else opening the new course''s link asks to join');
+select t.ok(t.n($$select * from public.course_content where course_id = (select id from public.courses where slug='imperialism-101')$$) = 0,
+  'and sees nothing until approved');
+reset role;
+set role service_role;
+select count(*) >= 2 as service_role_reads_course_settings from public.course_settings;
+reset role;
+set role authenticated;
+
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);
 select t.fails('select * from public.drive_grants', 'even the lead cannot read Drive grants (server only)');

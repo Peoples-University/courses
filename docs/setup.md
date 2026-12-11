@@ -31,8 +31,9 @@ GitHub's encrypted repository secrets.
 4. In Supabase, **Authentication → Sign In / Providers → Google**: turn it on
    and paste the client ID and client secret.
 5. In Supabase, **Authentication → URL Configuration**:
-   - Site URL: `https://peoples-university.github.io/political-economy-101/`
-   - Redirect URLs: the same address. If the domain changes later, update
+   - Site URL: `https://peoples-university.github.io/courses/`
+   - Redirect URLs: the same address. (Before the repository was renamed to
+     `courses`, this was `.../political-economy-101/`.) If the domain changes later, update
      these and the Google client's origins. Accounts are unaffected.
 6. Email links (for people without Google and for invited visitors) work with
    Supabase's built-in email. Its sending limit is low, so for a full cohort set
@@ -64,6 +65,25 @@ from public.courses where slug = 'political-economy-101';
 
 When that person first signs in, they become the Course Lead. From then on
 they invite or approve everyone else in the app.
+
+## 4a. More courses
+
+The site holds any number of courses. Each has its own link
+(`https://peoples-university.github.io/courses/?course=<link-name>`), its own
+members and roles (Participant, Facilitator, Course Lead), its own weeks and
+readings, and its own Google Drive folders, Course Syllabus Doc and Google
+connection. The site address with no `?course=` lists your courses, or opens
+your only one.
+
+- **Site Admins** create courses. `peoplesuniversity@sfpirg.ca` is the first;
+  a Site Admin adds others from the course list's **Site Admins** button.
+  Being a Site Admin doesn't put you in a course or show you its work.
+- **New course** (course list, Site Admins only): title, link name, Course
+  Lead's email, blank weeks or a copy of another course (its weeks, readings,
+  reading texts, week settings, Facilitator notes and quiz answer keys, but
+  nobody's personal work, wiki or class list), Drive folders and Syllabus Doc.
+- The Course Lead changes the Drive folders and Syllabus Doc later on the
+  Syllabus page, under **Course Settings**, and connects Google there too.
 
 ## 5. Google Drive, the Course Syllabus Doc and slides
 

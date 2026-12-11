@@ -7,8 +7,8 @@
 //     exported as .pptx) to approved members of the course;
 //   - read and write the Course Syllabus Doc and slide speaker notes for staff.
 //
-// Members only ever reach files inside the course's Drive folders
-// (ALLOWED_FOLDERS), so the Lead's other files stay private.
+// Members only ever reach files inside their course's Drive folders
+// (course_settings.drive_folders), so the Lead's other files stay private.
 //
 // Secrets (Supabase dashboard > Edge Functions > Secrets):
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET   the Google sign-in client
@@ -17,14 +17,12 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
-const COURSE_SLUG = Deno.env.get('COURSE_SLUG') ?? 'political-economy-101';
-// "Political Economy 101" (the course's Drive folder) and the folder of video
-// parts. Anything inside these, at any depth, can be served to members.
-const ALLOWED_FOLDERS = (Deno.env.get('GOOGLE_ALLOWED_FOLDERS') ??
-  '1OV_43deqn9jcUiYB_DWxIk20lBZb3lA8,18oWiBNaVBlHT8R2fjxe6L0cZSVIcWfX9')
-  .split(',').map((s) => s.trim()).filter(Boolean);
-// The Course Syllabus Doc, which staff sync even if it sits outside those folders.
-const SYLLABUS_DOC = Deno.env.get('SYLLABUS_DOC') ?? '1xN0g1jsBZ5LbOV7r5FD6e5pZdSUlGKG9GvFeOuYN8Z0';
+// The course comes from each request (`course`: its link name). Without one,
+// the first course is used, so older pages keep working.
+const DEFAULT_COURSE = Deno.env.get('COURSE_SLUG') ?? 'political-economy-101';
+// Each course's Drive folders (anything inside them, at any depth, can be
+// served to its members) and its Course Syllabus Doc live in
+// public.course_settings, set when the course is created.
 const ORIGINS = new Set([
   'https://peoples-university.github.io',
   'http://localhost:8000', 'http://127.0.0.1:8000',
@@ -61,8 +59,8 @@ const json = (req: Request, body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors(req), 'content-type': 'application/json' } });
 
 // ------------------------------------------------------------------ caller
-type Caller = { uid: string; course: string; role: string };
-async function caller(req: Request): Promise<Caller> {
+type Caller = { uid: string; course: string; role: string; folders: string[]; doc: string | null };
+async function caller(req: Request, b: Record<string, any>): Promise<Caller> {
   const auth = req.headers.get('authorization') ?? '';
   if (!auth.startsWith('Bearer ')) throw new Fail('signed_out', 401);
   // Ask the database as the caller, so membership comes from the same
@@ -73,11 +71,14 @@ async function caller(req: Request): Promise<Caller> {
   });
   const { data: u, error: ue } = await sb.auth.getUser(auth.slice(7));
   if (ue || !u?.user) throw new Fail('signed_out', 401);
-  const { data: c } = await sb.from('courses').select('id').eq('slug', COURSE_SLUG).maybeSingle();
+  const slug = String(b.course ?? '') || DEFAULT_COURSE;
+  if (!/^[a-z0-9-]+$/.test(slug)) throw new Fail('not_member', 403);
+  const { data: c } = await sb.from('courses').select('id').eq('slug', slug).maybeSingle();
   if (!c) throw new Fail('not_member', 403);
   const { data: role } = await sb.rpc('my_role', { c: c.id });
   if (!role) throw new Fail('not_member', 403);
-  return { uid: u.user.id, course: c.id, role: String(role) };
+  const { data: set } = await admin().from('course_settings').select('drive_folders,syllabus_doc').eq('course_id', c.id).maybeSingle();
+  return { uid: u.user.id, course: c.id, role: String(role), folders: set?.drive_folders ?? [], doc: set?.syllabus_doc ?? null };
 }
 const isStaff = (c: Caller) => c.role === 'facilitator' || c.role === 'lead';
 function need(c: Caller, what: 'staff' | 'lead') {
@@ -125,9 +126,10 @@ const DRIVE = 'https://www.googleapis.com/drive/v3/files/';
 const metaOf = (course: string, id: string): Promise<Meta> =>
   gj(course, `${DRIVE}${encodeURIComponent(id)}?supportsAllDrives=true&fields=id,name,mimeType,parents,size`);
 const INSIDE = new Map<string, { ok: boolean; t: number }>();
-async function inCourseFolders(course: string, id: string, depth = 0): Promise<boolean> {
-  if (ALLOWED_FOLDERS.includes(id)) return true;
-  const hit = INSIDE.get(id);
+async function inCourseFolders(c: Caller, id: string, depth = 0): Promise<boolean> {
+  if (c.folders.includes(id)) return true;
+  const course = c.course, key = course + ':' + id;
+  const hit = INSIDE.get(key);
   if (hit && Date.now() - hit.t < 30 * 60_000) return hit.ok;
   let ok = false;
   if (depth < 12) {
@@ -136,15 +138,15 @@ async function inCourseFolders(course: string, id: string, depth = 0): Promise<b
       if (e instanceof Fail && (e.code === 'not_found' || e.code === 'google_forbidden')) return null;
       throw e;
     });
-    for (const p of m?.parents ?? []) if (await inCourseFolders(course, p, depth + 1)) { ok = true; break; }
+    for (const p of m?.parents ?? []) if (await inCourseFolders(c, p, depth + 1)) { ok = true; break; }
   }
-  INSIDE.set(id, { ok, t: Date.now() });
+  INSIDE.set(key, { ok, t: Date.now() });
   return ok;
 }
 async function mayOpen(c: Caller, id: string, docOk = false) {
-  if (docOk && id === SYLLABUS_DOC) return;
+  if (docOk && c.doc && id === c.doc) return;
   if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Fail('bad_id');
-  if (!(await inCourseFolders(c.course, id))) throw new Fail('not_allowed', 403);
+  if (!(await inCourseFolders(c, id))) throw new Fail('not_allowed', 403);
 }
 
 // ------------------------------------------------------------------ actions
@@ -276,7 +278,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json(req, { error: 'method_not_allowed' }, 405);
   try {
     const b = await req.json().catch(() => ({}));
-    const c = await caller(req);
+    const c = await caller(req, b);
     return await handle(req, c, b);
   } catch (e) {
     if (e instanceof Fail) return json(req, { error: e.code, message: e.message }, e.status);
