@@ -288,10 +288,10 @@ let VIEWS=[['overview','Overview'],['read','Readings'],['watch','Videos'],['prac
 const compOf=v=>v===VIEWS[5][0]?'diagram':v;
 function vis(c){return FAC()||S.states[c]!=='hidden'}
 function tabs(){const v=view();if(isGen()){$('#tabs .wrap').innerHTML=genTabs(v);instBox();return;}$('#tabs .wrap').innerHTML=[0,1,6,2,3,4,5].map(i=>VIEWS[i]).filter(([id])=>id==='overview'||vis(compOf(id))).map(([id,n])=>`<a href="#${id}" class="${v===id?'on':''}">${n}${id==='read'&&FAC()&&askOpen()?` (${askOpen()} question${askOpen()===1?'':'s'})`:''}${id!=='overview'&&S.states[compOf(id)]==='locked'?' 🔒︎':''}</a>`).join('')+(FAC()?`<a href="#grading" class="${v==='grading'?'on':''}">Grading (${pendingCount()})</a>`:'');instBox();}
-const GENV=['syllabus','class-list','evaluations','approvals'];function isGen(){return view()==='outline'||view()==='wiki'||FAC()&&GENV.includes(view());}let GENW=false;
-function genTabs(v){const wk=`<a href="#wiki" class="${v==='wiki'?'on':''}">Wiki${FAC()&&wPend().length?` (${wPend().length} request${wPend().length===1?'':'s'})`:''}</a>`;if(!FAC())return`<a href="#outline" class="${v==='outline'?'on':''}">Syllabus</a>`+wk;return`<a href="#outline" class="${v==='outline'?'on':''}">Course Outline</a><a href="#syllabus" class="${v==='syllabus'?'on':''}">Syllabus</a>${wk}<a href="#class-list" class="${v==='class-list'?'on':''}">Class List</a><a href="#evaluations" class="${v==='evaluations'?'on':''}">Evaluations</a>`+(LEAD()?`<a href="#approvals" class="${v==='approvals'?'on':''}">Approvals (${P.reqs.filter(r=>r.st==='pending').length})</a>`:'');}
+const GENV=['syllabus','class-list','evaluations','approvals','layers'];function isGen(){return view()==='outline'||view()==='wiki'||FAC()&&GENV.includes(view());}let GENW=false;
+function genTabs(v){const wk=`<a href="#wiki" class="${v==='wiki'?'on':''}">Wiki${FAC()&&wPend().length?` (${wPend().length} request${wPend().length===1?'':'s'})`:''}</a>`;if(!FAC())return`<a href="#outline" class="${v==='outline'?'on':''}">Syllabus</a>`+wk;return`<a href="#outline" class="${v==='outline'?'on':''}">Course Outline</a><a href="#syllabus" class="${v==='syllabus'?'on':''}">Syllabus</a>${wk}<a href="#layers" class="${v==='layers'?'on':''}">Text Layers${LEAD()&&lPend().length?` (${lPend().length})`:''}</a><a href="#class-list" class="${v==='class-list'?'on':''}">Class List</a><a href="#evaluations" class="${v==='evaluations'?'on':''}">Evaluations</a>`+(LEAD()?`<a href="#approvals" class="${v==='approvals'?'on':''}">Approvals (${P.reqs.filter(r=>r.st==='pending').length})</a>`:'');}
 function genHeader(){GENW=true;const pend=P.reqs.filter(r=>r.st==='pending').length;$('#ctitle').textContent=CT();$('#h1').style.fontSize='';$('#h1').textContent='General';
- $('#lede').textContent=FAC()?`Pages for the whole course, not one week: the course outline, the syllabus editor, the cohort’s wiki, the class list and evaluations${LEAD()?', and approvals':''}.`:`The whole course at a glance: every week’s questions, topics, learning objectives and readings, plus the cohort’s wiki of terms.`;document.title=`General · ${CT()}`;
+ $('#lede').textContent=FAC()?`Pages for the whole course, not one week: the course outline, the syllabus editor, the cohort’s wiki, the text layers that fix the readings’ formatting, the class list and evaluations${LEAD()?', and approvals':''}.`:`The whole course at a glance: every week’s questions, topics, learning objectives and readings, plus the cohort’s wiki of terms.`;document.title=`General · ${CT()}`;
  $('#figs').innerHTML=!FAC()?`<div><b>${SD.filter((_,i)=>G.sess[i]!=='hidden').length}</b><span>weeks</span></div><div><b>${SD.filter((_,i)=>G.sess[i]==='open').length}</b><span>open now</span></div><div><b>${SD.reduce((a,_,i)=>G.sess[i]==='hidden'?a:a+sylR(i).reduce((x,r)=>x+(+r.pages||0),0),0)}</b><span>pages of reading</span></div>`:`<div><b>${SD.length}</b><span>weeks</span></div><div><b>${P.roster.length}</b><span>participants</span></div><div><b>${P.inst.length}</b><span>facilitators</span></div><div><b>${pend}</b><span>${LEAD()?'waiting for your approval':'requests waiting for the course lead'}</span></div>`;
  $('#hero').innerHTML=`<div class="daybar"><h3 style="margin-top:0">${esc(CT())}</h3><p class="muted" style="margin:0">Course lead ${itag(P.lead)} · facilitators ${FACS().map(itag).join(' ')||'none yet'}</p></div>`;}
 function outline(){const show=SD.map((d,i)=>({d,i})).filter(({i})=>FAC()||G.sess[i]!=='hidden');
@@ -303,12 +303,12 @@ function outline(){const show=SD.map((d,i)=>({d,i})).filter(({i})=>FAC()||G.sess
   ${st==='open'||FAC()?`<button data-olgo="${i}">Go to Week ${i+1}</button>`:''}</section>`}).join('')}`;
  document.querySelectorAll('[data-olgo]').forEach(b=>b.onclick=()=>{const i=+b.dataset.olgo;if(i!==CUR)loadSession(i);location.hash='overview';scrollTo(0,0);});}
 
-function view(){const h=location.hash.slice(1);if(/^wiki(\/|$)/.test(h))return'wiki';return[...VIEWS.map(x=>x[0]),'grading','syllabus','class-list','evaluations','approvals','outline'].includes(h)?h:'overview';}
+function view(){const h=location.hash.slice(1);if(/^wiki(\/|$)/.test(h))return'wiki';return[...VIEWS.map(x=>x[0]),'grading','syllabus','class-list','evaluations','approvals','outline','layers'].includes(h)?h:'overview';}
 function render(){if(view()!=='quiz'){clearInterval(qtick);qWatch(false);}tabs();strip();day();figs();if(view()!=='wiki')WDRAFT=null;if(isGen())genHeader();else if(GENW){GENW=false;header(CUR);}const v=view();stopTTS();
  const c=compOf(v);
  if(!FAC()&&G.sess[CUR]!=='open'&&!isGen()){$('#main').innerHTML=`<div class="qbox"><h2>This session is not open</h2><p>Your facilitator has not opened Session ${CUR+1} yet.</p></div>`;return;}
- if(v!=='overview'&&!['grading','syllabus','class-list','evaluations','approvals','outline','wiki'].includes(v)&&!FAC()&&S.states[c]!=='open'){$('#main').innerHTML=`<div class="qbox"><h2>This part is locked</h2><p>Your facilitator will open it ${S.unlock[c]?'on '+esc(S.unlock[c].replace('T',' at ')):'during the session'}.</p></div>`;return;}
- ({overview,read,watch,practice,quiz,grading,syllabus,'class-list':classList,evaluations,approvals,slides,outline,wiki,[VIEWS[5][0]]:SD[CUR].base===2?diagram:MINI[SD[CUR].mini]})[v]();}
+ if(v!=='overview'&&!['grading','syllabus','class-list','evaluations','approvals','outline','wiki','layers'].includes(v)&&!FAC()&&S.states[c]!=='open'){$('#main').innerHTML=`<div class="qbox"><h2>This part is locked</h2><p>Your facilitator will open it ${S.unlock[c]?'on '+esc(S.unlock[c].replace('T',' at ')):'during the session'}.</p></div>`;return;}
+ ({overview,read,watch,practice,quiz,grading,syllabus,'class-list':classList,evaluations,approvals,slides,outline,wiki,layers:layersPage,[VIEWS[5][0]]:SD[CUR].base===2?diagram:MINI[SD[CUR].mini]})[v]();}
 addEventListener('hashchange',()=>{HCTX=false;render();});
 function setRole(r){S.role=r;try{sessionStorage.setItem('pup-role',r)}catch(e){}[['asP','p'],['asI','i'],['asL','l']].forEach(([id,k])=>$('#'+id).setAttribute('aria-pressed',String(k===r)));render();}
 $('#asP').onclick=()=>setRole('p');$('#asI').onclick=()=>setRole('i');$('#asL').onclick=()=>setRole('l')
@@ -386,14 +386,16 @@ function read(){
  $('#op').oninput=e=>{S.op=+e.target.value;document.documentElement.style.setProperty('--op',S.op+'%');save();};
  if(PARAS){paint();$('#play').onclick=playTTS;$('#stop').onclick=stopTTS;ttsUI();ckSync();}else{$('#play').disabled=true;}
 }
+function mhOf(p){const M=new Map(),m=MTHS[p];if(m)m.forEach((v,i)=>{M.set(i,'s');for(let k=1;k<v.n;k++)M.set(i+k,'c');});return M;}
+function mathTok(p,i){const m=MTHS[p].get(i);return esc(m.pre)+tex(m.tex)+esc(m.post);}
 function paint(){
  const vs=S.anns.filter(a=>setOf(a.set)?.vis&&annOf(a)&&seeSet(setOf(a.set)));
  const [PLO,PHI]=pgRange();pagerDraw();tocDraw();
- $('#txt').innerHTML=TOK.map((W,p)=>p<PLO||p>PHI?'':`<p id="p${p}"${PSTY[p]?` class="ps-${PSTY[p]}"${PSTY[p][0]==='h'?` role="heading" aria-level="${+PSTY[p][1]+2}"`:''}`:''}><button class="pn" data-pp="${p}" title="Listen from here" aria-label="Listen from paragraph ${p+1}">${p+1}</button>${W.map((w,i)=>{
+ $('#txt').innerHTML=TOK.map((W,p)=>{if(p<PLO||p>PHI)return'';const MH=mhOf(p),LY=LAYS[p];const WS=W.map((w,i)=>{
   const onA=vs.filter(a=>a.p===p&&i>=a.s&&i<=a.e);const bd=onA.some(a=>a.t==='b');const on=onA.filter(a=>a.t!=='b');const hl=on.filter(a=>a.t==='hl');const ul=on.some(a=>a.t==='ul');
   const ends=vs.filter(a=>a.p===p&&a.e===i&&a.c&&a.t!=='b');
   const join=on.some(a=>i<a.e)&&!ends.length;
-  const top=on[on.length-1];const cj=w.cor?corrList().find(c=>c.id===w.cor):null;let pk=cj?cj.s:-1;if(cj)for(let k=cj.s;k<=cj.e;k++)if(!W[k].gone)pk=k;const pinC=cj&&pk===i;return`<span class="w${hl.length?' hl':''}${ul?' ul':''}${bd?' bd':''}${ITW[p]&&ITW[p].has(i)?' it':''}${w.cor?' cor':''}${w.gone?' gone':''}" data-p="${p}" data-i="${i}"${w.cor?` data-cor="${w.cor}"`:''}${top?` data-mk="${top.id}" title="Click to ${top.c?'see':'add'} a comment"`:''}${(()=>{const u=on.filter(a=>a.t==='ul'&&a.color).pop(),st=[hl.length?`--hl:${hl[hl.length-1].color||setOf(hl[hl.length-1].set).color}`:'',u?`--ul:${u.color}`:''].filter(Boolean).join(';');return st?` style="${st}"`:''})()}>${esc(w.t)}${join&&!w.gone?' ':''}</span>${pinC?`<button class="pin cor" data-cid="${cj.id}" aria-label="Open correction">correction</button>`:''}${ends.map(a=>`<button class="pin" data-a="${a.id}" aria-label="Open ${a.ask?'question':'comment'}"${a.ask?' style="background:#b85c00"':''}>${a.ask?'question':'comment'}</button>`).join('')}${NMK.filter(k=>k.p===p&&k.i===i).map(k=>`<button class="fnm" data-fn="${k.j}" aria-label="Note ${esc(k.n)}">${esc(k.n)}</button>`).join('')}${join||(w.gone&&!pinC)||i===W.length-1?'':' '}`}).join('')}</p>`).join('');
+  const top=on[on.length-1];const cj=w.cor?corrList().find(c=>c.id===w.cor):null;let pk=cj?cj.s:-1;if(cj)for(let k=cj.s;k<=cj.e;k++)if(!W[k].gone)pk=k;const pinC=cj&&pk===i;return`<span class="w${hl.length?' hl':''}${ul?' ul':''}${bd?' bd':''}${ITW[p]&&ITW[p].has(i)?' it':''}${BDW[p]&&BDW[p].has(i)?' sb':''}${MH.get(i)==='c'?' mh':''}${w.cor?' cor':''}${w.gone?' gone':''}" data-p="${p}" data-i="${i}"${w.cor?` data-cor="${w.cor}"`:''}${top?` data-mk="${top.id}" title="Click to ${top.c?'see':'add'} a comment"`:''}${(()=>{const u=on.filter(a=>a.t==='ul'&&a.color).pop(),st=[hl.length?`--hl:${hl[hl.length-1].color||setOf(hl[hl.length-1].set).color}`:'',u?`--ul:${u.color}`:''].filter(Boolean).join(';');return st?` style="${st}"`:''})()}>${MH.get(i)==='s'&&!w.cor?mathTok(p,i):MH.get(i)==='c'&&!w.cor?'':esc(w.t)}${join&&!w.gone?' ':''}</span>${pinC?`<button class="pin cor" data-cid="${cj.id}" aria-label="Open correction">correction</button>`:''}${ends.map(a=>`<button class="pin" data-a="${a.id}" aria-label="Open ${a.ask?'question':'comment'}"${a.ask?' style="background:#b85c00"':''}>${a.ask?'question':'comment'}</button>`).join('')}${NMK.filter(k=>k.p===p&&k.i===i).map(k=>`<button class="fnm" data-fn="${k.j}" aria-label="Note ${esc(k.n)}">${esc(k.n)}</button>`).join('')}${join||(w.gone&&!pinC)||i===W.length-1?'':' '}`});const pn=`<button class="pn" data-pp="${p}" title="Listen from here" aria-label="Listen from paragraph ${p+1}">${p+1}</button>`;if(LY)return`<div id="p${p}" class="pblk ps-${PSTY[p]}">${pn}${layHTML(LY,WS)}</div>`;return`<p id="p${p}"${PSTY[p]?` class="ps-${PSTY[p]}"${PSTY[p][0]==='h'?` role="heading" aria-level="${+PSTY[p][1]+2}"`:''}`:''}>${pn}${WS.join('')}</p>`;}).join('');KREDRAW.add(()=>{if(view()==='read'&&$('#txt'))paint();});
  const cv=vs.filter(a=>!a.ask);$('#anns').innerHTML=cv.length?cv.map(a=>{const s=setOf(a.set);if(a.t==='b')return`<div class="ann" style="--c:var(--ink)" data-a="${a.id}"><q style="font-weight:700">${esc(a.q)}</q><small>${esc(s.name)} · bold${canEdit(s)?` · <a href="#read" data-del="${a.id}">remove</a>`:''}</small></div>`;return`<div class="ann" style="--c:${a.color||s.color}" data-a="${a.id}"><q>${esc(a.q)}</q>${a.c?`<div>${esc(a.c)}</div>`:''}<small>${esc(s.name)} · ${a.t==='ul'?'underline':'highlight'}${canEdit(s)?` · <a href="#read" data-cm="${a.id}">${a.c?'edit comment or colour':'colour or comment'}</a> · <a href="#read" data-del="${a.id}">remove</a>`:''}</small></div>`}).join(''):'<p class="muted">No visible comments or highlights. Select text to highlight, underline or bold it.</p>';fnSide();corrSide();askSide();
  document.querySelectorAll('[data-a]').forEach(el=>el.onclick=e=>{if(e.target.dataset.cm){e.preventDefault();e.stopPropagation();annModal(e.target.dataset.cm);return;}if(e.target.dataset.del){e.preventDefault();S.anns=S.anns.filter(a=>a.id!==e.target.dataset.del);save();paint();return;}if(el.classList.contains('pin')){annModal(el.dataset.a);return;}jump(el.dataset.a);});
  $('#txt').onclick=e=>{if(TOUCH){touchTap(e);return;}if(!getSelection().isCollapsed)return;touchTap(e);};
@@ -1372,7 +1374,7 @@ function rLinkHtml(r){const l=rLinkOf(r);if(!l)return'';return`<div><a href="${e
 function rVer(r){const bk=inBook(r.type)&&r.book?`<div><i>${esc(r.book)}</i></div>`:'',v=r.version?`<div>${esc(r.version)}</div>`:'',l=rLinkHtml(r);return bk||v||l?`<div class="rver" id="rver" hidden>${bk}${v}${l}</div>`:'';}
 const sylR=n=>{const S0=SD[n].readings,a=G.syl&&G.syl[SD[n].k];if(!a)return S0.map(rMig);return a.map(r=>{const b=S0.find(x=>x.id===r.id);if(!b)return rMig(r);const o={...r};['type','author','book','version','url','printed','file','src'].forEach(f=>{if(o[f]===undefined&&b[f]!==undefined)o[f]=b[f];});return rMig(o);});};
 function setSyl(n,arr){G.syl=G.syl||{};G.syl[SD[n].k]=arr;saveG();if(n===CUR){READINGS=arr;figs();}}
-function textFor(id){const t=getText(CUR,id);if(t)return useNotes(t.paras);const R=READINGS.find(r=>r.id===id);return useNotes(R&&R.sample&&SD[CUR].paras?SD[CUR].paras:null);}
+function textFor(id){const t=getText(CUR,id);if(t){const R=READINGS.find(r=>r.id===id)||{id};return useNotes(layered(CUR,R,t.paras));}const R=READINGS.find(r=>r.id===id);return useNotes(R&&R.sample&&SD[CUR].paras?SD[CUR].paras:null);}
 
 async function pdfToParas(file,onp){const L=await pdfjs();const pdf=await L.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;const pages=[];
  for(let i=1;i<=pdf.numPages;i++){onp&&onp(i,pdf.numPages);const pg=await pdf.getPage(i);const tc=await pg.getTextContent();
@@ -1460,7 +1462,7 @@ function syllabus(){if(!FAC()){location.hash='overview';return;}if(sylW==null||s
  $('#ybulkf').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;const m=$('#ybulkm');try{const r=await bulkLoad(fs,t=>m.textContent=t);syllabus();const m2=$('#ybulkm');if(m2)m2.textContent=`Loaded ${r.nr} reading PDF${r.nr===1?'':'s'} and ${r.nf} front-matter file${r.nf===1?'':'s'}.${r.miss.length?` Not matched: ${r.miss.join(', ')}.`:''} ${pdfSummary()}`;}catch(x){m.textContent='Could not store the files: '+x.message;}};
  const rs=$('#yreset');if(rs)rs.onclick=()=>gate('read-reset',{wk:SD[n].k},`Week ${n+1} (${SD[n].t}): restore the original reading list`,syllabus);}
 function textEditor(n,r,paras,meta,file){
- modal(`<h2>Check the converted text</h2><p class="muted">${esc(rTitle(r))} · from ${esc(meta.file)}. One paragraph per block, with a blank line between paragraphs. Fix what the conversion got wrong, such as running headers or broken words. Text size: start a paragraph with <b>#</b>, <b>##</b> or <b>###</b> and a space to make it a heading (largest to smallest), or with <b>[small]</b> for smaller text such as a long quotation. Sizes are read from the PDF when it is converted. Footnotes and endnotes: put <b>[^1]</b> right after the word a note belongs to, and give the note its own paragraph starting with <b>[^1]:</b> followed by its text. Readers see these as Notes, separate from their own comments. Italics from the PDF are kept as <b>_word_</b> (underscores around the italic words). Notes already made on this text keep their word positions, so large edits can shift them.</p>
+ modal(`<h2>Check the converted text</h2><p class="muted">${esc(rTitle(r))} · from ${esc(meta.file)}. One paragraph per block, with a blank line between paragraphs. Fix what the conversion got wrong, such as running headers or broken words. Formatting fixes such as tables, formulas and quotations are better made as text layers (General → Text Layers), which sit on top of this text and match it word for word, so change the words here only if you must. Text size: start a paragraph with <b>#</b>, <b>##</b> or <b>###</b> and a space to make it a heading (largest to smallest), or with <b>[small]</b> for smaller text such as a long quotation. Sizes are read from the PDF when it is converted. Footnotes and endnotes: put <b>[^1]</b> right after the word a note belongs to, and give the note its own paragraph starting with <b>[^1]:</b> followed by its text. Readers see these as Notes, separate from their own comments. Italics from the PDF are kept as <b>_word_</b> (underscores around the italic words). Notes already made on this text keep their word positions, so large edits can shift them.</p>
  <textarea id="ytx" style="min-height:52vh;font:16px/1.6 var(--serif,Georgia,serif)"></textarea><p class="muted" id="ytc"></p>
  <div class="row"><button class="pri" id="ytok">Save and publish</button><button data-x>Cancel</button></div>`);
  const ta=$('#ytx');ta.value=paras.join('\n\n');const cnt=()=>{const p=ta.value.split(/\n\s*\n/).filter(x=>x.trim());$('#ytc').textContent=`${p.length} paragraphs · ${ta.value.split(/\s+/).filter(Boolean).length.toLocaleString()} words`;};ta.oninput=cnt;cnt();
@@ -1652,23 +1654,19 @@ function askPerson(){modal(`<h2>Ask to add a participant</h2>${RCOLS.map(([k,nm]
  $('#apOk').onclick=()=>{const d={};RCOLS.forEach(([k])=>d[k]=$('#ap-'+k).value.trim());if(!d.name){$('#apM').textContent='Enter a name.';return;}closeM();gate('person-add',d,`Add ${d.name}${d.email?` (${d.email})`:''} to the class list`);};}
 
 /* ---------- footnotes and endnotes ---------- */
-let NMK=[],NDEF=[],PSTY=[];
-const PSTYRE=/^(#{1,3})\s+|^\[small\]\s*/i;
+let NMK=[],NDEF=[],PSTY=[],BDW=[],MTHS=[],LAYS=[];
+const PSTYRE=/^(#{1,5})\s+|^\[(small|quote|note|sign)\]\s*/i;
 const FNRE=/\[\^([^\]\s]{1,8})\]/g,FNDEF=/^\[\^([^\]\s]{1,8})\]:\s*/;
-function notesOf(paras){if(!paras)return{paras:null,marks:[],defs:[],sty:[]};const out=[],marks=[],defs=[],sty=[],its=[];
+function notesOf(paras){if(!paras)return{paras:null,marks:[],defs:[],sty:[],its:[],bds:[],mths:[],lays:[]};const out=[],marks=[],defs=[],sty=[],its=[],bds=[],mths=[],lays=[];
  for(let raw of paras){const m=raw.match(FNDEF);if(m){defs.push({n:m[1],t:raw.slice(m[0].length).trim()});continue;}
-  let st='';const sm=raw.match(PSTYRE);if(sm){st=sm[1]?'h'+sm[1].length:'sm';raw=raw.slice(sm[0].length);}
-  let clean='',last=0;const p=out.length;
-  for(const x of raw.matchAll(FNRE)){clean+=raw.slice(last,x.index);last=x.index+x[0].length;const wi=(clean.match(/\S+/g)||[]).length-1;marks.push({p,i:Math.max(0,wi),n:x[1]});}
-  clean+=raw.slice(last);clean=clean.replace(/\s+/g,' ').trim();
-  {const it=new Set(),ws=[];let on=false;for(const w of clean.split(' ')){if(!w)continue;if(/^_{2,}$/.test(w)){ws.push(w);continue;}let was=on;const t=w.replace(/_/g,()=>{on=!on;if(on)was=true;return'';});if(!t)continue;if(was)it.add(ws.length);ws.push(t);}clean=ws.join(' ');its.push(it);}
-  if(clean){out.push(clean);sty.push(st);}else its.pop();}
+  const L=layoutOf(raw),p=out.length;if(!L.ws.length)continue;
+  L.marks.forEach(k=>marks.push({p,i:k.i,n:k.n}));out.push(L.ws.join(' '));sty.push(L.st);its.push(L.it);bds.push(L.bd);mths.push(L.mth);lays.push(L.lay);}
  marks.forEach((k,j)=>{k.j=j;k.d=defs.findIndex(d=>d.n===k.n);});
- return{paras:out.length?out:null,marks,defs,sty,its};}
+ return{paras:out.length?out:null,marks,defs,sty,its,bds,mths,lays};}
 const itHtml=t=>esc(t).replace(/(^|[\s(“"‘'])_([^_]+?)_(?=$|[\s.,;:!?)”"’'])/g,'$1<i>$2</i>');
-function useNotes(paras){const c=notesOf(paras);NMK=c.marks;NDEF=c.defs;PSTY=c.sty||[];ITW=c.its||[];return c.paras;}
+function useNotes(paras){const c=notesOf(paras);NMK=c.marks;NDEF=c.defs;PSTY=c.sty||[];ITW=c.its||[];BDW=c.bds||[];MTHS=c.mths||[];LAYS=c.lays||[];return c.paras;}
 function noteModal(j){const k=NMK[j];if(!k)return;const d=NDEF[k.d];
- modal(`<h3>Note ${esc(k.n)}</h3>${d?`<p style="white-space:pre-wrap">${itHtml(d.t)}</p>`:`<p class="muted">The text of this note wasn’t found in the converted text. ${FAC()?'Add a paragraph that starts with ['+'^'+esc(k.n)+']: in “Check and edit text” in the Syllabus tab.':''}</p>`}<p class="muted">From the text itself, not a comment made by a reader.</p><div class="row"><button class="pri" data-x>Close</button><button id="fnGo">Show in the text</button></div>`);
+ modal(`<h3>Note ${esc(k.n)}</h3>${d?`<div style="white-space:pre-wrap">${noteHTML(d.t)}</div>`:`<p class="muted">The text of this note wasn’t found in the converted text. ${FAC()?'Add a paragraph that starts with ['+'^'+esc(k.n)+']: in “Check and edit text” in the Syllabus tab.':''}</p>`}<p class="muted">From the text itself, not a comment made by a reader.</p><div class="row"><button class="pri" data-x>Close</button><button id="fnGo">Show in the text</button></div>`);
  $('#fnGo').onclick=()=>{closeM();fnJump(j);};}
 function fnJump(j){if(NMK[j])ensureP(NMK[j].p);const b=document.querySelector(`#txt .fnm[data-fn="${j}"]`);if(!b)return;b.scrollIntoView({block:'center',behavior:'smooth'});b.classList.add('flash');setTimeout(()=>b.classList.remove('flash'),1600);}
 function fnSide(){const el=$('#fns');if(!el)return;const box=el.closest('.fnbox');if(box)box.style.display=NMK.length||NDEF.length?'':'none';
@@ -2254,6 +2252,218 @@ function exportDlg(){const R=READINGS.find(r=>r.id===cur);if(!R)return;
  $('#xcp').onclick=()=>{const A=pick();if(!A.length)return;const t=fmtSel()==='json'?annJson(R,A):annMd(R,A);navigator.clipboard.writeText(t).then(()=>$('#xcp').textContent='Copied',()=>$('#xcp').textContent='Copy blocked here');};}
 
 /* ---------- modal ---------- */
+/* ---------- reading blocks: tables, display and inline math, verse, lists, outlines, sums, quotations ----------
+   A paragraph of converted text may start with a block tag:
+     # … #####          headings (levels 1–5)
+     [small] [quote] [note] [sign]   text styles
+     [verse]  [list]  [outline]  [sum]   one line per line; "- " starts a list item; two spaces of indent per level; "---" in a sum is the rule
+     [table] caption    then one "| a | b |" row per line; a "|---|" second row makes the first row a header
+     [math] TeX         display math (KaTeX); inline math is \( TeX \)
+   Inline: _italic_, **bold**, [^12] note markers. Every block is still a run of words, so comments, highlights, corrections and Listen keep working. */
+const BLKRE=/^\[(verse|list|outline|sum|table|math)\][ \t]*/i;
+const MSEP='\u2063';
+function texSpeak(t){return String(t).replace(/\\(?:left|right|displaystyle|,|;|!|quad|qquad)/g,' ').replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,'($1)/($2)').replace(/\\(?:text|mathrm|mathit|mathbf|boxed|operatorname)\s*\{([^{}]*)\}/g,' $1 ').replace(/\\times/g,'×').replace(/\\cdot/g,'·').replace(/\\div/g,'÷').replace(/\\(?:ldots|dots|cdots)/g,'…').replace(/\\%/g,'%').replace(/\\([a-zA-Z]+)/g,'$1').replace(/[{}]/g,'').replace(/\\/g,'').replace(/\s+/g,' ').trim()||'formula';}
+/* one run of text -> words, plus note markers, italic and bold word sets and inline math */
+function cleanSeg(raw){const M=[];raw=String(raw).replace(/\\\(([\s\S]+?)\\\)/g,(_,tex)=>MSEP+'M'+(M.push(tex)-1)+MSEP);
+ const marks=[];let clean='',last=0;
+ for(const x of raw.matchAll(FNRE)){clean+=raw.slice(last,x.index);last=x.index+x[0].length;const wi=(clean.match(/\S+/g)||[]).length-1;marks.push({i:Math.max(0,wi),n:x[1]});}
+ clean+=raw.slice(last);clean=clean.replace(/\s+/g,' ').trim();
+ const it=new Set(),bd=new Set(),ws=[],mth=new Map();let on=false,b=false;
+ for(let w of clean.split(' ')){if(!w)continue;if(/^_{2,}$/.test(w)){ws.push(w);continue;}
+  let bw=b;w=w.replace(/\*\*/g,()=>{b=!b;if(b)bw=true;return'';});
+  let was=on;const t=w.replace(/_/g,()=>{on=!on;if(on)was=true;return'';});if(!t)continue;
+  const mm=t.match(new RegExp('^([^'+MSEP+']*)'+MSEP+'M(\\d+)'+MSEP+'(.*)$'));
+  if(mm){const tex=M[+mm[2]],sp=texSpeak(tex).split(' ');const i0=ws.length;sp.forEach((s,k)=>{let x=s;if(!k)x=mm[1]+x;if(k===sp.length-1)x+=mm[3].replace(new RegExp(MSEP+'M\\d+'+MSEP,'g'),'');if(was)it.add(ws.length);if(bw)bd.add(ws.length);ws.push(x);});mth.set(i0,{tex,n:sp.length,pre:mm[1],post:mm[3]});continue;}
+  if(was)it.add(ws.length);if(bw)bd.add(ws.length);ws.push(t);}
+ return{ws,marks,it,bd,mth};}
+/* a whole paragraph -> words + its layout (lines, table cells, math) */
+function layoutOf(raw){let st='',lay=null;const segs=[];
+ const add=t=>{segs.push(cleanSeg(t));return segs.length-1;};
+ const bm=raw.match(BLKRE);
+ if(bm){const kind=bm[1].toLowerCase();const rest=raw.slice(bm[0].length);lay={k:kind,lines:[]};
+  if(kind==='math'){lay.tex=rest.trim();lay.s=add(texSpeak(lay.tex).replace(/_/g,' '));}
+  else if(kind==='table'){const L=rest.split('\n');lay.cap=L[0].trim()?add(L[0].trim()):-1;lay.rows=[];lay.foot=[];let n=0;
+   for(const l of L.slice(1)){if(/^\s*\|/.test(l)){const cells=l.trim().replace(/^\||\|$/g,'').split('|');if(cells.every(c=>/^\s*:?-{2,}:?\s*$/.test(c))){if(n===1&&lay.rows[0])lay.rows[0].head=true;continue;}lay.rows.push({cells:cells.map(c=>add(c.trim()))});n++;}else if(l.trim())lay.foot.push(add(l.trim()));}}
+  else{for(const l0 of rest.split('\n')){if(!l0.trim()&&!lay.lines.length)continue;const lvl=Math.floor((l0.match(/^ */)[0].length)/2);let l=l0.trim();
+    if(kind==='sum'&&/^-{3,}$/.test(l)){lay.lines.push({rule:1});continue;}let bul=false;if(kind==='list'&&/^[-•]\s+/.test(l)){bul=true;l=l.replace(/^[-•]\s+/,'');}
+    lay.lines.push({lvl,bul,s:add(l)});}}}
+ else{const sm=raw.match(PSTYRE);if(sm){st=sm[1]?'h'+sm[1].length:sm[2]?({small:'sm',quote:'q',note:'nt',sign:'sg'})[sm[2].toLowerCase()]:'sm';raw=raw.slice(sm[0].length);}segs.push(cleanSeg(raw));}
+ /* join the segments into one run of words */
+ const ws=[],marks=[],it=new Set(),bd=new Set(),mth=new Map(),at=[];
+ segs.forEach(g=>{const o=ws.length;at.push([o,o+g.ws.length]);g.ws.forEach(w=>ws.push(w));g.marks.forEach(k=>marks.push({i:o+k.i,n:k.n}));g.it.forEach(i=>it.add(o+i));g.bd.forEach(i=>bd.add(o+i));g.mth.forEach((v,i)=>mth.set(o+i,v));});
+ if(lay){const R=s=>s>=0?at[s]:[0,0];if(lay.k==='math')lay.r=R(lay.s);else if(lay.k==='table'){lay.cap=lay.cap>=0?R(lay.cap):null;lay.rows.forEach(r=>r.cells=r.cells.map(R));lay.foot=lay.foot.map(R);}else lay.lines.forEach(l=>{if(!l.rule)l.r=R(l.s);});
+  st=lay.k==='math'?'math':lay.k;}
+ return{ws,marks,it,bd,mth,st,lay};}
+/* KaTeX, loaded the first time a reading has math */
+let KTX=null;
+function katexLoad(){if(window.katex)return Promise.resolve();if(!KTX){const l=document.createElement('link');l.rel='stylesheet';l.href=CDN+'KaTeX/0.16.9/katex.min.css';document.head.appendChild(l);KTX=loadJS(CDN+'KaTeX/0.16.9/katex.min.js').catch(e=>{KTX=null;throw e;});}return KTX;}
+const KREDRAW=new Set();
+function tex(t,disp){if(window.katex){try{return katex.renderToString(t,{displayMode:!!disp,throwOnError:false,output:'html'});}catch(e){}}
+ else katexLoad().then(()=>{const f=[...KREDRAW];KREDRAW.clear();f.forEach(fn=>{try{fn()}catch(e){}});}).catch(()=>{});
+ return`<code class="texsrc">${esc(t)}</code>`;}
+/* lay out one paragraph's word HTML (ws[i] = the i-th word's markup, with its following space) */
+function layHTML(lay,ws,cls){const run=r=>ws.slice(r[0],r[1]).join('');
+ if(lay.k==='math')return`<div class="lmath">${tex(lay.tex,1)}</div><span class="mhide">${run(lay.r)}</span>`;
+ if(lay.k==='table'){const rows=lay.rows,head=rows[0]&&rows[0].head;const ncol=Math.max(1,...rows.map(r=>r.cells.length));
+  return`<figure class="ltab">${lay.cap&&lay.cap[1]>lay.cap[0]?`<figcaption>${run(lay.cap)}</figcaption>`:''}<div class="ltabw"><table>${rows.map((r,i)=>{const tg=head&&!i?'th':'td';return`<tr>${r.cells.map((c,j)=>`<${tg}${j===r.cells.length-1&&r.cells.length<ncol?` colspan="${ncol-r.cells.length+1}"`:''}>${run(c)}</${tg}>`).join('')}</tr>`;}).join('')}</table></div>${lay.foot.map(f=>`<div class="lfoot">${run(f)}</div>`).join('')}</figure>`;}
+ return lay.lines.map(l=>l.rule?'<div class="lrule" aria-hidden="true"></div>':`<div class="lln${l.bul?' lbul':''}" style="--lv:${l.lvl}">${run(l.r)||'&nbsp;'}</div>`).join('');}
+/* stand-alone rendering of block text (Text Layers previews, notes) */
+function staticWord(w,i,L){const m=L.mth.get(i);if(m)return m.pre+tex(m.tex)+m.post;let h=esc(w);if(L.it.has(i))h=`<i>${h}</i>`;if(L.bd.has(i))h=`<b>${h}</b>`;return h;}
+function staticWords(L){const skip=new Set();L.mth.forEach((m,i)=>{for(let k=1;k<m.n;k++)skip.add(i+k);});return L.ws.map((w,i)=>skip.has(i)?'':staticWord(w,i,L)+(L.marks.filter(k=>k.i===i).map(k=>`<sup class="lfn">${esc(k.n)}</sup>`).join(''))+' ');}
+function blockStatic(raw){const d=String(raw).match(FNDEF);if(d){const body=raw.slice(d[0].length);const nl=body.indexOf('\n');const first=nl<0?body:body.slice(0,nl),more=nl<0?'':body.slice(nl+1);
+  return`<div class="lnote"><b class="lnn">Note ${esc(d[1])}</b> ${staticWords(layoutOf(first)).join('')}${more.trim()?more.split(/\n(?=\[)/).map(blockStatic).join(''):''}</div>`;}
+ const L=layoutOf(raw),ws=staticWords(L);if(L.lay)return`<div class="lblk ps-${L.st}">${layHTML(L.lay,ws)}</div>`;
+ const h=L.st&&L.st[0]==='h'?'h'+Math.min(6,+L.st[1]+2):'p';return`<${h} class="lblk${L.st?' ps-'+L.st:''}">${ws.join('')}</${h}>`;}
+function noteHTML(t){const s=String(t);if(!/\n\[(table|list|outline|verse|sum|math)\]/i.test(s))return itHtml(s);const nl=s.indexOf('\n');return itHtml(s.slice(0,nl))+s.slice(nl+1).split(/\n(?=\[)/).map(blockStatic).join('');}
+
+/* ---------- text layers: corrections laid on top of a reading's raw PDF conversion ----------
+   pup-proto-layers  {layers:[…]}  the layers in force; only the course lead writes it (a database trigger checks)
+   pup-proto-layerreqs {reqs:[…]}  facilitators' requests to add, edit, remove or restore a layer, for the lead to approve
+   A layer: {id, ref, rt, title, why, cat, pg, changes:[{before:[raw paragraphs], after:[paragraphs], prev, next}], st:'live'|'removed', by, at, ok:{by,at}, revs:[…]}
+   Each change finds its "before" paragraphs in the reading's text (with the paragraphs around them to tell repeats apart) and swaps in "after".
+   The raw conversion itself is never changed, so a layer can be edited, removed or restored at any time. */
+const LYK='pup-proto-layers',LRK='pup-proto-layerreqs';
+let LAY=null,LREQ=null;
+function layLoad(){try{LAY=JSON.parse(localStorage.getItem(LYK))}catch(e){LAY=null}if(!LAY||!Array.isArray(LAY.layers))LAY={layers:[]};try{LREQ=JSON.parse(localStorage.getItem(LRK))}catch(e){LREQ=null}if(!LREQ||!Array.isArray(LREQ.reqs))LREQ={reqs:[]};LAYV++;}
+let LAYV=0;layLoad();
+const saveLay=()=>{if(!LEAD())return;LAYV++;try{localStorage.setItem(LYK,JSON.stringify(LAY))}catch(e){}};
+const saveLReq=()=>{try{localStorage.setItem(LRK,JSON.stringify(LREQ))}catch(e){}};
+addEventListener('storage',e=>{if(e.key===LYK||e.key===LRK){layLoad();if(view()==='layers'||view()==='read')render();}});
+const lid=()=>'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const lnorm=s=>String(s==null?'':s).replace(/\s+/g,' ').trim();
+/* a reading's layer reference: its PDF file's wNN-id prefix (it survives moving the reading to another week), else week key + reading id */
+function refOf(n,R){const m=/^(w\d\d-[a-z0-9]+)-/i.exec((R&&R.file)||'');return m?m[1].toLowerCase():`${SD[n].k}-${R.id}`;}
+function readingByRef(ref){for(let n=0;n<SD.length;n++){const R=sylR(n).find(r=>refOf(n,r)===ref);if(R)return{n,R};}return null;}
+const liveLayers=ref=>LAY.layers.filter(L=>L.st!=='removed'&&L.ref===ref);
+/* find where each change goes; returns {paras, res:{layerId:{ok,miss:[change indexes],why}}} */
+function layApply(paras,layers){const res={};if(!paras||!layers.length)return{paras,res};const N=paras.map(lnorm);const claims=[];
+ const at=(c)=>{const B=(c.before||[]).map(lnorm);if(B.length){const hits=[];for(let i=0;i+B.length<=N.length;i++){let ok=true;for(let j=0;j<B.length;j++)if(N[i+j]!==B[j]){ok=false;break;}if(ok)hits.push(i);}
+   if(!hits.length)return null;if(hits.length===1)return hits[0];const sc=i=>(c.prev!=null&&N[i-1]===lnorm(c.prev)?1:0)+(c.next!=null&&N[i+B.length]===lnorm(c.next)?1:0);return hits.sort((a,b)=>sc(b)-sc(a))[0];}
+  if(c.prev!=null){const i=N.indexOf(lnorm(c.prev));if(i>=0)return i+1;}if(c.next!=null){const i=N.indexOf(lnorm(c.next));if(i>=0)return i;}return null;};
+ for(const L of layers){const r={ok:true,miss:[]};res[L.id]=r;const mine=[];
+  (L.changes||[]).forEach((c,ci)=>{const i=at(c);const n=(c.before||[]).length;if(i==null){r.miss.push(ci);return;}
+   if(claims.some(x=>n?(i<x.i+x.n&&x.i<i+n):(x.n&&i>x.i&&i<x.i+x.n))){r.miss.push(ci);r.clash=1;return;}mine.push({i,n,after:c.after||[],o:claims.length+mine.length});});
+  r.ok=!r.miss.length;mine.forEach(m=>claims.push(m));}
+ const out=paras.slice();claims.sort((a,b)=>b.i-a.i||b.o-a.o).forEach(c=>out.splice(c.i,c.n,...c.after));return{paras:out,res};}
+const LCACHE=new Map();
+function layered(n,R,paras){if(!paras)return paras;const ref=refOf(n,R),L=liveLayers(ref);if(!L.length)return paras;const k=ref+'|'+LAYV;const c=LCACHE.get(k);if(c&&c.src===paras)return c.out;const out=layApply(paras,L).paras;LCACHE.set(k,{src:paras,out});return out;}
+function layStatus(L){const hit=readingByRef(L.ref);if(!hit)return{t:'gone'};const T=getText(hit.n,hit.R.id);if(!T)return{t:'unloaded',hit};const others=liveLayers(L.ref).filter(x=>x.id!==L.id&&LAY.layers.indexOf(x)<LAY.layers.indexOf(L));const r=layApply(T.paras,[...others,L]).res[L.id]||{ok:false,miss:[]};return{t:r.ok?'ok':r.miss.length===(L.changes||[]).length?'none':'some',r,hit};}
+
+/* ---------- the Text Layers page (General > Text Layers): facilitators and the course lead ---------- */
+const LCATS=['Headings','Paragraphs','Quotations','Tables','Formulas','Diagrams','Lists','Verse','Notes','Citations','Restored text','Removed text','Other'];
+let LF={q:'',ref:'',st:'live',open:null};
+function lWhen(t){try{return new Date(t).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})}catch(e){return''}}
+function lBy(b){return b==='review'?'the formatting review':b?itag(b):'';}
+function lReadingName(ref,L){const h=readingByRef(ref);if(!h)return(L&&L.rt)||ref;return`Week ${h.n+1} · ${rTitle(h.R)}`;}
+function lPend(){return LREQ.reqs.filter(r=>r.st==='pending');}
+function lChangeHTML(c,i,n){return`<div class="lchg"><div class="lchg-h">${n>1?`Change ${i+1} of ${n} · `:''}${(c.before||[]).length?`replaces ${c.before.length} paragraph${c.before.length>1?'s':''}`:'adds new paragraphs'}</div>
+ <div class="lcols"><div><div class="llab">Raw conversion</div><div class="lprev now">${c.prev?`<div class="lctx">${blockStatic(c.prev)}</div>`:''}${(c.before||[]).length?c.before.map(blockStatic).join(''):'<p class="muted">(nothing here)</p>'}${c.next?`<div class="lctx">${blockStatic(c.next)}</div>`:''}</div></div>
+ <div><div class="llab">With this layer</div><div class="lprev new">${c.prev?`<div class="lctx">${blockStatic(c.prev)}</div>`:''}${(c.after||[]).length?c.after.map(blockStatic).join(''):'<p class="muted">(removed)</p>'}${c.next?`<div class="lctx">${blockStatic(c.next)}</div>`:''}</div></div></div></div>`;}
+function lStatusTag(L){const s=layStatus(L);return s.t==='ok'?'<span class="lst ok">Applied</span>':s.t==='unloaded'?'<span class="lst">Text not loaded in this browser</span>':s.t==='gone'?'<span class="lst bad">Reading not in the syllabus</span>':s.t==='some'?`<span class="lst bad" title="The text these changes look for has changed">${s.r.miss.length} of ${L.changes.length} changes don’t match the text</span>`:'<span class="lst bad" title="The text this layer looks for has changed">Doesn’t match the text</span>';}
+function lCard(L){const open=LF.open===L.id,pend=lPend().filter(r=>r.lid===L.id),last=(L.revs||[]).slice(-1)[0];
+ return`<div class="lcard${L.st==='removed'?' off':''}" id="ly-${esc(L.id)}"><div class="lch"><h4>${esc(L.title||'Untitled layer')}</h4>${L.cat?`<span class="tag">${esc(L.cat)}</span>`:''}${L.pg?`<span class="muted">p. ${esc(L.pg)}</span>`:''}${L.st==='removed'?'<span class="lst bad">Removed</span>':lStatusTag(L)}</div>
+ ${L.why?`<p class="lwhy">${esc(L.why)}</p>`:''}
+ <p class="muted lmeta">${(L.changes||[]).length} change${(L.changes||[]).length===1?'':'s'} · added by ${lBy(L.by)} ${lWhen(L.at)}${L.ok?` · approved by ${lBy(L.ok.by)}`:''}${last&&last.at!==L.at&&last.what!=='Imported'?` · last change ${lWhen(last.at)} by ${lBy(last.by)}`:''}${L.st==='removed'?` · removed by ${lBy(L.rm&&L.rm.by)}${L.rm&&L.rm.why?`: “${esc(L.rm.why)}”`:''}`:''}${L.note?` · note: “${esc(L.note)}”`:''}</p>
+ ${pend.length?`<p class="lwait">Waiting for the course lead: ${pend.map(r=>esc(lKindName(r.kind))+' by '+lBy(r.by)).join(', ')}</p>`:''}
+ <div class="row lbtn"><button class="sm" data-lshow="${esc(L.id)}" aria-expanded="${open}">${open?'Hide':'Show'} changes</button>${L.st==='removed'?`<button class="sm" data-lrestore="${esc(L.id)}">${LEAD()?'Restore':'Ask to restore'}</button>`:`<button class="sm" data-ledit="${esc(L.id)}">${LEAD()?'Edit':'Suggest an edit'}</button><button class="sm" data-lrm="${esc(L.id)}">${LEAD()?'Remove':'Ask to remove'}</button>`}${(L.revs||[]).length>1?`<button class="sm" data-lhist="${esc(L.id)}">History (${L.revs.length})</button>`:''}${(()=>{const h=readingByRef(L.ref);return h&&L.st!=='removed'?`<button class="sm" data-lread="${esc(L.id)}">Open in the reader</button>`:'';})()}</div>
+ ${open?`<div class="lbody">${(L.changes||[]).map((c,i)=>lChangeHTML(c,i,L.changes.length)).join('')}</div>`:''}</div>`;}
+function lKindName(k){return({add:'add this layer',edit:'edit',remove:'remove',restore:'restore'})[k]||k;}
+function lReqCard(r){const L=LAY.layers.find(x=>x.id===r.lid),d=r.data||{};const title=(d.title||(L&&L.title)||'Untitled layer');
+ const btns=LEAD()&&r.st==='pending'?`<button class="pri sm" data-lapv="${r.id}">Approve</button><button class="sm" data-ldec="${r.id}">Decline</button>`:r.st==='pending'&&r.by===ME()?`<button class="sm" data-lwd="${r.id}">Withdraw</button>`:'';
+ const show=LF.open===r.id;
+ return`<div class="lcard lreq"><div class="lch"><h4>${esc({add:'New layer',edit:'Edit',remove:'Remove',restore:'Restore'}[r.kind]||'')}: ${esc(title)}</h4><span class="muted">${esc(lReadingName(d.ref||(L&&L.ref),L))}</span></div>
+ <p class="muted lmeta">Asked by ${lBy(r.by)} ${lWhen(r.at)}${r.why?` · “${esc(r.why)}”`:''}${r.st!=='pending'?` · ${r.st==='approved'?'approved':r.st==='declined'?'declined':'withdrawn'}${r.dec?` by ${lBy(r.dec.by)}${r.dec.why?`: “${esc(r.dec.why)}”`:''}`:''}`:''}</p>
+ <div class="row lbtn">${d.changes?`<button class="sm" data-lshow="${r.id}" aria-expanded="${show}">${show?'Hide':'Show'} ${r.kind==='edit'?'the edited version':'changes'}</button>`:''}${btns}</div>
+ ${show&&d.changes?`<div class="lbody">${d.title&&L&&d.title!==L.title?`<p><b>New title:</b> ${esc(d.title)}</p>`:''}${d.why&&L&&d.why!==L.why?`<p><b>New description:</b> ${esc(d.why)}</p>`:''}${d.changes.map((c,i)=>lChangeHTML(c,i,d.changes.length)).join('')}</div>`:''}</div>`;}
+function layersPage(){if(!FAC()){location.hash='outline';return;}
+ const all=LAY.layers,refs=[...new Set(all.map(L=>L.ref))].sort((a,b)=>{const A=readingByRef(a),B=readingByRef(b);return(A?A.n:99)-(B?B.n:99)||String(a).localeCompare(b);});
+ const q=LF.q.trim().toLowerCase();const shown=all.filter(L=>(LF.st==='all'||(LF.st==='removed'?L.st==='removed':L.st!=='removed'))&&(!LF.ref||L.ref===LF.ref)&&(!q||[L.title,L.why,L.cat,L.pg,...(L.changes||[]).flatMap(c=>c.after||[])].join(' ').toLowerCase().includes(q)));
+ const pend=lPend(),mine=LREQ.reqs.filter(r=>r.by===ME()&&r.st!=='pending').slice(-5).reverse();
+ const byRef={};shown.forEach(L=>(byRef[L.ref]=byRef[L.ref]||[]).push(L));
+ $('#main').innerHTML=`<h2>Text Layers</h2><p class="muted" style="margin-top:0">Each reading’s text starts as an automatic conversion of its PDF. Layers sit on top of that raw conversion and fix what it got wrong: headings, quotations, tables, formulas, notes and paragraph breaks. Removing a layer brings back the raw text underneath. ${LEAD()?'Facilitators can suggest new layers, edits and removals; they wait here for your approval. Your own changes apply at once.':'Your suggestions wait here until the course lead approves them.'} Layers change formatting only, never the words of the text.</p>
+ <div class="row" style="margin:10px 0 16px;flex-wrap:wrap;gap:8px"><button class="pri" id="lyAdd">${LEAD()?'Add a layer':'Suggest a new layer'}</button>${LEAD()?`<button id="lyImp">Import layers…</button><input type="file" id="lyImpF" accept=".json,application/json" hidden>`:''}<button id="lyExp">Download all layers (JSON)</button></div>
+ ${pend.length?`<h3>${LEAD()?'Waiting for Your Approval':'Waiting for the Course Lead'} (${pend.length})</h3><div class="lgrp">${pend.map(lReqCard).join('')}</div>`:''}
+ ${mine.length&&!LEAD()?`<details style="margin:0 0 14px"><summary>Your recent requests</summary><div class="lgrp">${mine.map(lReqCard).join('')}</div></details>`:''}
+ <div class="row lfilt" style="gap:8px;flex-wrap:wrap;margin:6px 0 12px"><input id="lyQ" type="search" placeholder="Search layers" value="${esc(LF.q)}" aria-label="Search layers" style="flex:1 1 220px;width:auto;min-width:0"><select id="lyR" aria-label="Reading" style="flex:2 1 260px;width:auto;min-width:0"><option value="">All readings (${refs.length})</option>${refs.map(r=>`<option value="${esc(r)}" ${LF.ref===r?'selected':''}>${esc(lReadingName(r,all.find(L=>L.ref===r)))}</option>`).join('')}</select><select id="lyS" aria-label="Status" style="flex:0 1 auto;width:auto"><option value="live" ${LF.st==='live'?'selected':''}>In use (${all.filter(L=>L.st!=='removed').length})</option><option value="removed" ${LF.st==='removed'?'selected':''}>Removed (${all.filter(L=>L.st==='removed').length})</option><option value="all" ${LF.st==='all'?'selected':''}>All (${all.length})</option></select></div>
+ ${shown.length?Object.entries(byRef).map(([ref,Ls])=>`<section class="lgrp"><h3>${esc(lReadingName(ref,Ls[0]))} <span class="muted" style="font-weight:400">· ${Ls.length} layer${Ls.length===1?'':'s'}</span></h3>${Ls.map(lCard).join('')}</section>`).join(''):`<p class="muted">${all.length?'No layers match.':'No layers yet.'}</p>`}`;
+ KREDRAW.add(()=>{if(view()==='layers')layersPage();});
+ $('#lyAdd').onclick=()=>lEditor(null);
+ $('#lyExp').onclick=()=>{const b=new Blob([JSON.stringify({course:CT(),exported:new Date().toISOString(),layers:LAY.layers},null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=slugify(CT())+'-text-layers.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);};
+ if($('#lyImp')){$('#lyImp').onclick=()=>$('#lyImpF').click();$('#lyImpF').onchange=async()=>{const f=$('#lyImpF').files[0];if(!f)return;try{lImport(JSON.parse(await f.text()));}catch(e){modal(`<h3>Couldn’t import</h3><p>${esc(e.message||e)}</p><div class="row"><button data-x>Close</button></div>`);}};}
+ let qt=null;$('#lyQ').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{LF.q=e.target.value;layersPage();const i=$('#lyQ');i.focus();i.setSelectionRange(i.value.length,i.value.length);},250);};
+ $('#lyR').onchange=e=>{LF.ref=e.target.value;layersPage();};$('#lyS').onchange=e=>{LF.st=e.target.value;layersPage();};
+ document.querySelectorAll('[data-lshow]').forEach(b=>b.onclick=()=>{LF.open=LF.open===b.dataset.lshow?null:b.dataset.lshow;layersPage();});
+ document.querySelectorAll('[data-ledit]').forEach(b=>b.onclick=()=>lEditor(LAY.layers.find(L=>L.id===b.dataset.ledit)));
+ document.querySelectorAll('[data-lrm]').forEach(b=>b.onclick=()=>lRemove(LAY.layers.find(L=>L.id===b.dataset.lrm)));
+ document.querySelectorAll('[data-lrestore]').forEach(b=>b.onclick=()=>lRestore(LAY.layers.find(L=>L.id===b.dataset.lrestore)));
+ document.querySelectorAll('[data-lhist]').forEach(b=>b.onclick=()=>lHistory(LAY.layers.find(L=>L.id===b.dataset.lhist)));
+ document.querySelectorAll('[data-lread]').forEach(b=>b.onclick=()=>{const L=LAY.layers.find(x=>x.id===b.dataset.lread),h=readingByRef(L.ref);if(!h)return;lOpenReading(h.n,h.R.id);});
+ document.querySelectorAll('[data-lapv]').forEach(b=>b.onclick=()=>lDecide(b.dataset.lapv,true));
+ document.querySelectorAll('[data-ldec]').forEach(b=>b.onclick=()=>lDecide(b.dataset.ldec,false));
+ document.querySelectorAll('[data-lwd]').forEach(b=>b.onclick=()=>{const r=LREQ.reqs.find(x=>x.id===b.dataset.lwd);if(r&&r.by===ME()){r.st='withdrawn';r.dec={by:ME(),at:Date.now()};saveLReq();layersPage();tabs();}});}
+function lOpenReading(n,id){if(CUR!==n)loadSession(n);cur=id;HCTX=false;if(location.hash!=='#read')location.hash='read';else render();scrollTo(0,0);}
+/* lead: apply directly; facilitator: send a request */
+function lCommit(kind,L,data,why){if(LEAD()){const err=lApplyReq({kind,lid:L&&L.id,data,why,by:ME(),at:Date.now()});if(err){modal(`<h3>Couldn’t apply</h3><p>${esc(err)}</p><div class="row"><button data-x>Close</button></div>`);return false;}saveLay();return true;}
+ LREQ.reqs.push({id:lid(),kind,lid:L?L.id:null,data,why:why||'',by:ME(),at:Date.now(),st:'pending'});saveLReq();wToast('Sent to the course lead for approval.');return true;}
+function lSnap(L){return{title:L.title,why:L.why,cat:L.cat,pg:L.pg,changes:JSON.parse(JSON.stringify(L.changes||[]))};}
+function lApplyReq(r){const now=Date.now(),who=r.by,ap=ME();const d=r.data||{};
+ if(r.kind==='add'){const L={id:r.lid||lid(),ref:d.ref,rt:d.rt||'',title:d.title||'Untitled layer',why:d.why||'',cat:d.cat||'',pg:d.pg||'',changes:d.changes||[],st:'live',by:who,at:r.at||now,ok:{by:ap,at:now},revs:[]};L.revs.push({at:now,by:who,ok:ap,what:'Added',...lSnap(L)});LAY.layers.push(L);return'';}
+ const L=LAY.layers.find(x=>x.id===r.lid);if(!L)return'That layer no longer exists.';
+ if(r.kind==='edit'){['title','why','cat','pg'].forEach(k=>{if(d[k]!=null)L[k]=d[k];});if(d.changes)L.changes=d.changes;(L.revs=L.revs||[]).push({at:now,by:who,ok:ap,what:'Edited'+(r.why?': '+r.why:''),...lSnap(L)});return'';}
+ if(r.kind==='remove'){L.st='removed';L.rm={by:who,at:now,why:r.why||''};(L.revs=L.revs||[]).push({at:now,by:who,ok:ap,what:'Removed'+(r.why?': '+r.why:''),...lSnap(L)});return'';}
+ if(r.kind==='restore'){L.st='live';delete L.rm;(L.revs=L.revs||[]).push({at:now,by:who,ok:ap,what:'Restored'+(r.why?': '+r.why:''),...lSnap(L)});return'';}
+ return'Unknown request.';}
+function lDecide(id,ok){const r=LREQ.reqs.find(x=>x.id===id);if(!r||!LEAD()||r.st!=='pending')return;
+ const go=why=>{if(ok){const err=lApplyReq(r);if(err){r.st='declined';r.dec={by:ME(),at:Date.now(),why:err};}else{r.st='approved';r.dec={by:ME(),at:Date.now()};}saveLay();}else{r.st='declined';r.dec={by:ME(),at:Date.now(),why:why||''};}saveLReq();closeM();layersPage();tabs();};
+ if(ok){go();return;}
+ modal(`<h3>Decline this request?</h3><label style="display:grid;gap:4px">Reason (shown to ${lBy(r.by)})<textarea id="ldWhy" rows="3"></textarea></label><div class="row"><button class="pri" id="ldOk">Decline</button><button data-x>Cancel</button></div>`);$('#ldOk').onclick=()=>go($('#ldWhy').value.trim());}
+function lRemove(L){if(!L)return;modal(`<h3>${LEAD()?'Remove':'Ask to remove'} “${esc(L.title)}”?</h3><p class="muted">The reading goes back to the raw conversion in this spot. The layer stays in the Removed list and can be restored.</p><label style="display:grid;gap:4px">Reason${LEAD()?' (optional)':''}<textarea id="lrWhy" rows="3"></textarea></label><div class="row"><button class="pri" id="lrOk">${LEAD()?'Remove':'Send to the course lead'}</button><button data-x>Cancel</button></div>`);
+ $('#lrOk').onclick=()=>{if(lCommit('remove',L,null,$('#lrWhy').value.trim())){closeM();layersPage();tabs();}};}
+function lRestore(L){if(!L)return;if(LEAD()){if(lCommit('restore',L,null,''))layersPage();return;}modal(`<h3>Ask to restore “${esc(L.title)}”?</h3><label style="display:grid;gap:4px">Reason<textarea id="lsWhy" rows="3"></textarea></label><div class="row"><button class="pri" id="lsOk">Send to the course lead</button><button data-x>Cancel</button></div>`);$('#lsOk').onclick=()=>{if(lCommit('restore',L,null,$('#lsWhy').value.trim())){closeM();layersPage();tabs();}};}
+function lHistory(L){modal(`<h3>History: ${esc(L.title)}</h3><div class="lhist">${(L.revs||[]).slice().reverse().map((v,i)=>`<details${i?'':' open'}><summary><b>${esc(v.what)}</b> · ${lBy(v.by)} · ${new Date(v.at).toLocaleString()}${v.ok&&v.ok!==v.by?` · approved by ${lBy(v.ok)}`:''}</summary>${(v.changes||[]).map((c,j)=>lChangeHTML(c,j,v.changes.length)).join('')}</details>`).join('')}</div><div class="row"><button data-x>Close</button></div>`);}
+/* the editor for a new layer or an edit: pick the reading, find the raw paragraphs, write the corrected version */
+function lEditor(L){const edit=!!L;let ref=L?L.ref:(LF.ref||'');let changes=L?JSON.parse(JSON.stringify(L.changes||[])):[];
+ const opts=SD.map((d,n)=>sylR(n).map(R=>`<option value="${esc(refOf(n,R))}">Week ${n+1} · ${esc(rTitle(R))}</option>`).join('')).join('');
+ modal(`<h2>${edit?(LEAD()?'Edit':'Suggest an edit to')+' “'+esc(L.title)+'”':(LEAD()?'Add a layer':'Suggest a new layer')}</h2>
+ <div class="ledit"><label>Reading<select id="leR" ${edit?'disabled':''}><option value="">Choose a reading</option>${opts}</select></label>
+ <label>Title<input id="leT" value="${esc(L?L.title:'')}" placeholder="e.g. Set the wage table as a table"></label>
+ <div class="row" style="gap:8px"><label style="flex:1">Kind<select id="leC"><option value="">—</option>${LCATS.map(c=>`<option ${L&&L.cat===c?'selected':''}>${c}</option>`).join('')}</select></label><label style="flex:1">Printed page<input id="leP" value="${esc(L?L.pg:'')}" placeholder="e.g. 451"></label></div>
+ <label>What’s wrong in the raw conversion<textarea id="leW" rows="2">${esc(L?L.why:'')}</textarea></label>
+ <div id="leChg"></div>
+ <div class="row" style="margin-top:8px"><button id="leAddC">Add a change from the text…</button></div>
+ ${edit&&!LEAD()?`<label>Why this edit<textarea id="leWhy" rows="2"></textarea></label>`:''}
+ <p class="muted" id="leM" aria-live="polite"></p>
+ <div class="row"><button class="pri" id="leOk">${LEAD()?(edit?'Save changes':'Add the layer'):'Send to the course lead'}</button><button data-x>Cancel</button></div>
+ <details class="lhelp"><summary>How to write the corrected text</summary><p>One paragraph per block, with a blank line between blocks. Start a block with <code># … #####</code> for a heading, <code>[quote]</code>, <code>[note]</code>, <code>[sign]</code> or <code>[small]</code>; <code>[table] caption</code> then one <code>| a | b |</code> row per line (a <code>|---|</code> second row makes the first a header); <code>[math] TeX</code>; <code>[list]</code> with <code>- item</code> lines (indent two spaces to nest), <code>[outline]</code>, <code>[verse]</code>, <code>[sum]</code> (a <code>---</code> line is the rule). Inline: <code>_italic_</code>, <code>**bold**</code>, <code>\\( TeX \\)</code>, <code>[^12]</code> note markers, and <code>[^12]: …</code> starts a note. Keep the words as printed.</p></details></div>`);
+ if(ref)$('#leR').value=ref;
+ const draw=()=>{const box=$('#leChg');box.innerHTML=changes.length?changes.map((c,i)=>`<div class="lchg ed" data-ci="${i}"><div class="lchg-h">Change ${i+1} · ${(c.before||[]).length?`replaces ${c.before.length} paragraph${c.before.length>1?'s':''} of the raw text`:'adds paragraphs'}<button class="sm" data-cdel="${i}" style="margin-left:auto">Delete this change</button></div>
+   <div class="lcols"><div><div class="llab">Raw conversion</div><div class="lprev now">${(c.before||[]).map(blockStatic).join('')||'<p class="muted">(nothing)</p>'}</div></div>
+   <div><div class="llab">Corrected</div><textarea class="lta" data-cta="${i}" rows="${Math.min(14,4+(c.after||[]).join('\n\n').split('\n').length)}" spellcheck="false">${esc((c.after||[]).join('\n\n'))}</textarea><div class="lprev new" data-cpv="${i}">${(c.after||[]).map(blockStatic).join('')}</div></div></div></div>`).join(''):'<p class="muted">No changes yet. Choose “Add a change from the text” to pick the paragraphs to correct.</p>';
+  box.querySelectorAll('[data-cta]').forEach(t=>t.oninput=()=>{const i=+t.dataset.cta;changes[i].after=lSplit(t.value);box.querySelector(`[data-cpv="${i}"]`).innerHTML=changes[i].after.map(blockStatic).join('')||'<p class="muted">(removed)</p>';});
+  box.querySelectorAll('[data-cdel]').forEach(b=>b.onclick=()=>{changes.splice(+b.dataset.cdel,1);draw();});};
+ draw();KREDRAW.add(()=>{if($('#leChg'))draw();});
+ $('#leR').onchange=()=>{ref=$('#leR').value;};
+ $('#leAddC').onclick=()=>{ref=$('#leR').value;if(!ref){$('#leM').textContent='Choose a reading first.';return;}const h=readingByRef(ref),T=h&&getText(h.n,h.R.id);if(!T){$('#leM').innerHTML='This reading’s text isn’t in this browser yet. <a href="#" id="leOpen">Open the reading</a> once so it converts, then come back.';$('#leOpen').onclick=e=>{e.preventDefault();closeM();lOpenReading(h.n,h.R.id);};return;}
+  lPicker(T.paras,(i,n)=>{const P=T.paras;changes.push({before:P.slice(i,i+n),after:P.slice(i,i+n),prev:i>0?P[i-1]:null,next:i+n<P.length?P[i+n]:null});draw();const t=$(`[data-cta="${changes.length-1}"]`);if(t){t.focus();t.scrollIntoView({block:'center'});}});};
+ $('#leOk').onclick=()=>{ref=$('#leR').value||ref;const title=$('#leT').value.trim();if(!ref){$('#leM').textContent='Choose a reading.';return;}if(!title){$('#leM').textContent='Give the layer a title.';return;}if(!changes.length){$('#leM').textContent='Add at least one change.';return;}
+  const h=readingByRef(ref);const data={ref,rt:h?`Week ${h.n+1} · ${rTitle(h.R)}`:'',title,why:$('#leW').value.trim(),cat:$('#leC').value,pg:$('#leP').value.trim(),changes};
+  if(lCommit(edit?'edit':'add',L,data,edit&&$('#leWhy')?$('#leWhy').value.trim():'')){closeM();LF.ref=ref;layersPage();tabs();}};}
+const lSplit=v=>v.trim()?v.replace(/\r/g,'').split(/\n[ \t]*\n/).map(b=>b.replace(/\s+$/,'')).filter(b=>b.trim()):[];
+/* choose paragraphs of the raw text: search, then pick the first and last paragraph */
+function lPicker(P,done){const back=$('#mbody').innerHTML;let a=null;
+ const host=document.createElement('div');host.className='lpick';host.innerHTML=`<div class="lpick-in"><h3>Pick the paragraphs to correct</h3><p class="muted">Search the raw conversion, then click the first paragraph and the last one (click the same paragraph twice for one). To add new text without replacing any, pick a paragraph and choose “Insert after it”.</p><input type="search" id="lpQ" placeholder="Find words in the text" style="width:100%"><div id="lpL" class="lpl"></div><div class="row"><button id="lpIns" disabled>Insert after it</button><button id="lpX">Cancel</button></div></div>`;
+ document.body.appendChild(host);const close=()=>host.remove();
+ const draw=()=>{const q=lnorm($('#lpQ').value).toLowerCase();const L=$('#lpL');const idx=P.map((p,i)=>i).filter(i=>!q||lnorm(P[i]).toLowerCase().includes(q)).slice(0,q?80:400);
+  L.innerHTML=idx.map(i=>`<button class="lpp${a===i?' on':''}" data-pi="${i}"><b>${i+1}</b> ${esc(P[i].length>260?P[i].slice(0,260)+'…':P[i])}</button>`).join('')||'<p class="muted">No paragraph has those words.</p>';
+  L.querySelectorAll('[data-pi]').forEach(b=>b.onclick=()=>{const i=+b.dataset.pi;if(a==null){a=i;$('#lpIns').disabled=false;draw();return;}const s=Math.min(a,i),e=Math.max(a,i);close();done(s,e-s+1);});};
+ $('#lpQ').oninput=()=>draw();$('#lpX').onclick=close;$('#lpIns').onclick=()=>{if(a==null)return;close();const P2=P;done(a+1,0);};draw();$('#lpQ').focus();}
+/* import: a file exported from this page or the formatting review; layers already here (same id) are kept */
+function lImport(j){if(!LEAD())return;const arr=Array.isArray(j)?j:j.layers;if(!Array.isArray(arr))throw Error('This file has no layers in it.');let add=0,skip=0,miss=0;
+ for(const x of arr){if(!x||!x.ref||!Array.isArray(x.changes)){skip++;continue;}if(LAY.layers.some(L=>L.id===x.id)){skip++;continue;}if(!readingByRef(x.ref))miss++;
+  const L={id:x.id||lid(),ref:x.ref,rt:x.rt||'',title:x.title||'Untitled layer',why:x.why||'',cat:x.cat||'',pg:x.pg||'',changes:x.changes,st:x.st==='removed'?'removed':'live',by:x.by||ME(),at:x.at||Date.now(),ok:x.ok||{by:ME(),at:Date.now()},note:x.note||'',revs:Array.isArray(x.revs)&&x.revs.length?x.revs:[]};
+  if(!L.revs.length)L.revs.push({at:Date.now(),by:L.by,ok:ME(),what:'Imported',...lSnap(L)});LAY.layers.push(L);add++;}
+ saveLay();layersPage();modal(`<h3>Imported ${add} layer${add===1?'':'s'}</h3><p>${skip?`${skip} were already here or incomplete and were skipped. `:''}${miss?`${miss} belong to readings that aren’t in this course’s syllabus; they’re listed but won’t apply. `:''}Open a reading to see its layers applied, or check each one here.</p><div class="row"><button class="pri" data-x>Close</button></div>`);}
+
 /* ---------- course wiki (General > Wiki): terms, requests, edit history, citations from the readings ---------- */
 const WKK='pup-proto-wiki';let WIKI=null;try{WIKI=JSON.parse(localStorage.getItem(WKK))}catch(e){}
 if(!WIKI||!WIKI.terms)WIKI={terms:[],quotes:[]};WIKI.quotes=WIKI.quotes||[];

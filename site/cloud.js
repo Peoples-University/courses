@@ -42,7 +42,8 @@ const STORE = new Map();          // key -> string, what app.js sees
 const BASE = new Map();           // last saved shared value, to skip unchanged writes
 
 // ---------------------------------------------------------------- key routing
-const SHARED_KEYS = new Set(['pup-proto-global', 'pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock']);
+const SHARED_KEYS = new Set(['pup-proto-global', 'pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock',
+  'pup-proto-layers', 'pup-proto-layerreqs']);
 const STAFF_KEYS = new Set(['pup-proto-people']);
 const PERSONAL_KEYS = new Set(['pup-moved-anns', 'pup-theme', 'pup-tts-voice']);
 const isWeekKey = k => k === 'pup-s3-proto-v1' ||
@@ -352,6 +353,9 @@ async function save(k) {
       const { error } = await sb.from('courses').update({ title: t }).eq('id', course.id);
       if (!error) { course.title = t; document.title = t; }
     }
+  } else if (k === 'pup-proto-layers') {
+    // Text layers in force: only the course lead writes them (a database trigger checks too).
+    if (isLead()) await saveShared(k, val);
   } else if (SHARED_KEYS.has(k)) {
     if (isStaff()) await saveShared(k, val);
   } else if (STAFF_KEYS.has(k)) {

@@ -215,6 +215,26 @@ select t.ok(t.changed($q$update public.quiz_attempts set answers = '{}'$q$) = 0,
 select t.as_user(:B);
 select t.ok(t.n('select * from public.quiz_attempts') = 0, 'Ben cannot see Ana''s quiz');
 
+------------------------------------------------------------------ text layers
+select t.as_user(:F);
+select t.fails($$insert into public.course_content (course_id, key, data) values ((select id from public.courses where slug='political-economy-101'), 'pup-proto-layers', '{"layers":[]}')$$,
+  'facilitator cannot put text layers in force');
+insert into public.course_content (course_id, key, data) values (:C, 'pup-proto-layerreqs', '{"reqs":[{"id":"r1","kind":"add","st":"pending"}]}');
+select t.ok(t.n($$select * from public.course_content where key = 'pup-proto-layerreqs'$$) = 1, 'facilitator can ask for a new text layer');
+select t.as_user(:L);
+insert into public.course_content (course_id, key, data) values (:C, 'pup-proto-layers', '{"layers":[{"id":"x","ref":"w05-r1","changes":[]}]}');
+select t.ok(t.n($$select * from public.course_content where key = 'pup-proto-layers'$$) = 1, 'course lead can put text layers in force');
+select t.as_user(:F);
+select t.ok(t.n($$select * from public.course_content where key = 'pup-proto-layers'$$) = 1, 'facilitator reads the text layers');
+select t.fails($$update public.course_content set data = '{"layers":[]}' where key = 'pup-proto-layers'$$,
+  'facilitator cannot change the text layers in force');
+select t.fails($$delete from public.course_content where key = 'pup-proto-layers'$$,
+  'facilitator cannot delete the text layers in force');
+select t.as_user(:A);
+select t.ok(t.n($$select * from public.course_content where key = 'pup-proto-layers'$$) = 1, 'participant reads the text layers, so readings show corrected text');
+select t.ok(t.changed($$update public.course_content set data = '{"layers":[]}' where key = 'pup-proto-layers'$$) = 0,
+  'participant cannot change the text layers');
+
 ------------------------------------------------------------------ feedback
 select t.as_user(:F);
 insert into public.feedback (course_id, target_kind, target_id, question_id, points, body)
