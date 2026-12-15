@@ -153,7 +153,8 @@ function styles() {
 .lab-cell{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:4px 0;border-radius:8px;position:relative}
 .lab-gut{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:var(--mute);text-align:right;padding-top:12px}
 .lab-src,.lab-ed{margin:0;font:14px/1.5 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
-.lab-ed{width:100%;min-height:44px;resize:none;overflow:hidden;display:block}
+.lab-ed:focus{border-color:var(--ink);outline:none;box-shadow:0 0 0 2px var(--y)}
+.lab-ed{cursor:text;width:100%;min-height:44px;resize:none;overflow:hidden;display:block}
 .lab-md{font-size:16px;line-height:1.65;padding:2px 4px;max-width:75ch}
 .lab-md h1,.lab-md h2,.lab-md h3{margin:.7em 0 .3em;line-height:1.2}.lab-md h1{font-size:28px}.lab-md h2{font-size:22px}.lab-md h3{font-size:18px}
 .lab-md p{margin:.4em 0 .7em}.lab-md img{max-width:100%}.lab-md code{font:.92em ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:0 4px}
@@ -501,9 +502,14 @@ async function showLab(mod, body, api, rec) {
   body.innerHTML = '<p class="muted">Loading the Lab…</p>';
   try {
     const [nb] = await Promise.all([reference(mod), libs().catch(() => {})]);
-    body.innerHTML = `<div class="lab-note">This is the Lab as the course wrote it. It can’t be changed here. ${rec ? 'Your own copy is under <b>My copy</b>.' : 'Make your own copy to edit and run it in your browser and keep it in your Google Drive.'}</div>
+    body.innerHTML = `<div class="lab-note">This is the Lab as the course wrote it, and it stays as it is. ${rec ? 'Your own copy, where you edit and run the code, is under <b>My copy</b>.' : 'To edit and run the code, make your own copy (or just click a code cell). It runs in your browser and is kept in your Google Drive.'}</div>
       <div class="row" style="margin-bottom:12px">${rec ? `<button class="pri" id="labGo">Go to my copy</button>` : `<button class="pri" id="labMake">Make my copy</button>`}${api.staff ? `<button id="labSet">Change the notebook</button>` : ''}</div>${nbView(nb)}`;
     maths(body);
+    $$('.lab-nb .lab-cell.code', body).forEach((w, k) => {
+      w.title = 'Click to edit this cell in your copy'; w.style.cursor = 'text';
+      const idx = nb.cells.indexOf(nb.cells.filter(c => c.cell_type === 'code')[k]);
+      w.onclick = () => { if (mine(mod)) { UI.get(mod.id).tab = 'mine'; UI.get(mod.id).focus = idx; api.render(); } else makeCopy(mod, api, nb, idx); };
+    });
     const go = $('#labGo', body); if (go) go.onclick = () => { UI.get(mod.id).tab = 'mine'; api.render(); };
     const mk = $('#labMake', body); if (mk) mk.onclick = () => makeCopy(mod, api, nb);
     const st = $('#labSet', body); if (st) st.onclick = () => settingsDialog(mod, api);
@@ -513,19 +519,27 @@ async function showLab(mod, body, api, rec) {
   }
 }
 
-async function makeCopy(mod, api, nb) {
+function makeCopy(mod, api, nb, focus) {
   const rec = { nb: clone(nb), from: mod.file, made: Date.now(), drive: null };
-  // Ask for Drive straight away, from this click (Google's window needs it).
-  let driveMsg = '';
-  try {
-    await MyDrive.auth();
-    const f = await MyDrive.create(driveName(mod, api), forDrive(rec.nb));
-    rec.drive = { id: f.id, saved: Date.now(), mod: f.modifiedTime };
-  } catch (e) { driveMsg = e.message; }
   keep(mod, rec, true);
-  UI.get(mod.id).tab = 'mine';
-  UI.get(mod.id).flash = rec.drive ? 'Your copy is ready, and saved to your Google Drive in the folder “' + MY_FOLDER + '”.' : 'Your copy is ready here. It isn’t in your Google Drive yet' + (driveMsg ? ' (' + driveMsg + ')' : '') + '. Use “Save to my Drive” when you’re ready.';
+  const ui = UI.get(mod.id);
+  ui.tab = 'mine'; ui.focus = focus;
+  ui.flash = 'This is your copy: click into any code cell to change it, and Shift+Enter to run it.';
+  // Ask for Drive from this click (Google's window needs it), but don't wait for it to start editing.
+  const auth = MyDrive.auth();
   api.render();
+  auth.then(async () => {
+    const f = await MyDrive.create(driveName(mod, api), forDrive(rec.nb));
+    const cur = mine(mod) || rec;
+    cur.drive = { id: f.id, saved: Date.now(), mod: f.modifiedTime };
+    keep(mod, cur, true);
+    const note = document.getElementById('labDriveNote');
+    if (note) note.innerHTML = `<div class="lab-note" role="status">Saved to your Google Drive in the folder “${esc(MY_FOLDER)}”. <a href="${colabUrl(f.id)}" target="_blank" rel="noopener">Open in Colab ↗</a></div>`;
+    const b = document.getElementById('labDrive'); if (b) b.textContent = 'Saved in Drive ✓';
+  }).catch(e => {
+    const note = document.getElementById('labDriveNote');
+    if (note) note.innerHTML = `<div class="lab-note" role="status">Your copy isn’t in your Google Drive yet (${esc(e.message)}). Use “Save to my Drive” when you’re ready.</div>`;
+  });
 }
 const driveName = (mod, api) => `${mod.title || 'Lab'} – ${(cloud() && cloud().course && cloud().course.title) || 'Course'}.ipynb`;
 
@@ -670,6 +684,7 @@ async function showMine(mod, body, api, rec) {
     $('#labUndo', body).onclick = () => { nb.cells.splice(i, 0, gone); touched(); n.innerHTML = ''; draw(i); };
   };
   draw();
+  if (ui.focus != null) { const f = ui.focus; ui.focus = null; setTimeout(() => { const w = cellsEl.querySelector(`.lab-cell[data-i="${f}"]`); if (w) { w.scrollIntoView({ block: 'center' }); const t = $('textarea', w); if (t) t.focus(); } }, 0); }
 
   // --- toolbar
   $('#labRunAll', body).onclick = async () => {
