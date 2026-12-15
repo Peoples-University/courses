@@ -19,8 +19,10 @@
 // Run by .github/workflows/videos.yml, or by hand on any computer with
 // yt-dlp and ffmpeg:
 //   SUPABASE_URL=… SUPABASE_SERVICE_KEY=… GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… node scripts/videos/fetch.mjs
-// Optional: YTDLP (path to yt-dlp), YTDLP_COOKIES (a cookies.txt file, for
-// videos YouTube only shows to signed-in viewers), MAX_VIDEOS (default 10).
+// Optional: YTDLP, DENO, FFMPEG (tool paths; Prism's own tools are found by
+// themselves), YTDLP_COOKIES (a cookies.txt file) or YTDLP_COOKIES_FROM_BROWSER
+// (e.g. chrome), for when YouTube asks the downloader to sign in;
+// DOWNLOADER=prism (download through the Prism app); MAX_VIDEOS (default 10).
 //
 // Local checks without a database or Drive:
 //   node scripts/videos/fetch.mjs --captions <file.json3>   prints the transcript
@@ -51,27 +53,81 @@ function run(cmd, args, opts = {}) {
 }
 const lastLine = s => String(s).trim().split('\n').filter(l => /ERROR|error/i.test(l)).pop()?.replace(/^.*ERROR:\s*/, '').slice(0, 300) || String(s).trim().split('\n').pop()?.slice(0, 300);
 
+// The download follows Prism's protocol (github.com/FortoGraphy/prism-download-manager,
+// crates/prism-video): yt-dlp from its nightly builds, deno as yt-dlp's JavaScript runtime
+// (YouTube needs one to unlock its streams), --ignore-config, 8 parallel fragments,
+// "bv*[height<=H]+ba/b[height<=H]/b" with MP4 merge and remux, and ffmpeg told to write a
+// movie timescale of 1000 in every MP4 step. We add H.264/AAC first in the format list
+// (every browser plays it) and "faststart" so playback can begin before the end arrives.
+//
+// On a computer with the Prism app, its own tools are used (~/Library/Application
+// Support/Prism/tools on a Mac), and DOWNLOADER=prism hands the video download itself to
+// the Prism app through its command line (Settings > MCP & CLI must be on); yt-dlp then
+// only fetches the captions and details.
+const HEIGHT = 720;
+const PRISM_TOOLS = [
+  path.join(os.homedir(), 'Library', 'Application Support', 'Prism', 'tools'),
+  path.join(os.homedir(), '.local', 'share', 'Prism', 'tools'),
+  path.join(process.env.APPDATA || '', 'Prism', 'tools'),
+];
+const MP4_STEPS = ['Merger', 'VideoRemuxer', 'ExtractAudio', 'Metadata', 'EmbedSubtitle', 'EmbedThumbnail', 'ModifyChapters',
+  'FixupM3u8', 'FixupM4a', 'FixupTimestamp', 'FixupDuration', 'FixupDuplicateMoov'];
+async function exists(f) { try { await stat(f); return true; } catch { return false; } }
+async function tool(name, envKey) {
+  if (env(envKey)) return env(envKey);
+  for (const d of PRISM_TOOLS) for (const n of [name, name + '.exe']) if (await exists(path.join(d, n))) return path.join(d, n);
+  return name;   // on PATH
+}
+async function ytdlpBase() {
+  const a = ['--ignore-config', '--no-playlist', '--no-warnings', '--no-mtime', '--windows-filenames'];
+  const deno = await tool('deno', 'DENO');
+  if (deno !== 'deno' || await run(deno, ['--version']).then(() => true, () => false)) a.push('--js-runtimes', 'deno:' + deno);
+  const ff = await tool('ffmpeg', 'FFMPEG');
+  if (ff !== 'ffmpeg') a.push('--ffmpeg-location', path.dirname(ff));
+  if (env('YTDLP_COOKIES')) a.push('--cookies', env('YTDLP_COOKIES'));
+  else if (env('YTDLP_COOKIES_FROM_BROWSER')) a.push('--cookies-from-browser', env('YTDLP_COOKIES_FROM_BROWSER'));
+  return a;
+}
+const SUBS = ['--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'en,en-orig,en-US,en-GB,en.*', '--sub-format', 'json3'];
+function mp4Args() {
+  const out = [];
+  for (const step of MP4_STEPS) {
+    const extra = step === 'Merger' || step === 'VideoRemuxer' ? ' -movflags +faststart' : '';
+    out.push('--postprocessor-args', `${step}+ffmpeg_o:-movie_timescale 1000${extra}`);
+  }
+  return out;
+}
+async function viaPrism(url, dir) {
+  const host = env('PRISM_CLI') || (await exists('/Applications/Prism.app/Contents/MacOS/prism-native-host') ? '/Applications/Prism.app/Contents/MacOS/prism-native-host' : 'prism-native-host');
+  await run(host, ['add', url, '--quality', String(HEIGHT), '--folder', dir, '--wait', '--json'], { echo: true });
+}
+
 // Downloads one YouTube video into dir. Returns { file, info, captions }.
 export async function download(yt, dir) {
-  const bin = env('YTDLP', 'yt-dlp');
+  const bin = await tool('yt-dlp', 'YTDLP');
   const url = 'https://www.youtube.com/watch?v=' + yt;
-  const common = ['--no-playlist', '--no-progress', '--no-warnings', ...(env('YTDLP_COOKIES') ? ['--cookies', env('YTDLP_COOKIES')] : [])];
-  await run(bin, [
-    ...common,
-    '-f', 'bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=720]+ba/b',
-    '--merge-output-format', 'mp4', '--remux-video', 'mp4',
-    // web players need the index at the front of the file to start quickly
-    '--postprocessor-args', 'ffmpeg:-movflags +faststart',
-    '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'en,en-orig,en-US,en-GB,en.*', '--sub-format', 'json3',
-    '-o', path.join(dir, 'video.%(ext)s'), url,
-  ], { echo: true });
+  const base = await ytdlpBase();
+  if (env('DOWNLOADER') === 'prism') {
+    await viaPrism(url, dir);
+    await run(bin, [...base, '--skip-download', ...SUBS, '-o', path.join(dir, 'video.%(ext)s'), url], { echo: true });
+  } else {
+    const h = `[height<=${HEIGHT}]`;
+    await run(bin, [
+      ...base,
+      '-f', `bv*${h}[vcodec^=avc1]+ba[ext=m4a]/bv*${h}+ba/b${h}/b`,
+      '--merge-output-format', 'mp4', '--remux-video', 'mp4', '-N', '8',
+      ...mp4Args(), ...SUBS,
+      '-o', path.join(dir, 'video.%(ext)s'), url,
+    ], { echo: true });
+  }
   const names = await readdir(dir);
-  const file = names.find(n => /^video\.mp4$/.test(n)) || names.find(n => /^video\.(mp4|m4v|webm|mkv)$/.test(n));
-  if (!file) throw new Error('yt-dlp finished but left no video file');
+  const file = names.find(n => /^video\.mp4$/.test(n)) || names.find(n => /\.(mp4|m4v)$/i.test(n)) || names.find(n => /\.(webm|mkv|mov)$/i.test(n));
+  if (!file) throw new Error('the download finished but left no video file');
   const info = JSON.parse(await readFile(path.join(dir, 'video.info.json'), 'utf8').catch(() => '{}'));
   // prefer captions people wrote over automatic ones
   const subs = names.filter(n => n.endsWith('.json3'));
-  const pick = subs.find(n => /\.en(-[A-Z]{2})?\.json3$/.test(n) && info.subtitles && Object.keys(info.subtitles).some(k => n.includes('.' + k + '.'))) || subs.find(n => /\.en-orig\.json3$/.test(n)) || subs.find(n => /\.en\.json3$/.test(n)) || subs[0];
+  const manual = Object.keys(info.subtitles || {});
+  const pick = subs.find(n => manual.some(k => n.endsWith('.' + k + '.json3'))) || subs.find(n => /\.en-orig\.json3$/.test(n)) || subs.find(n => /\.en\.json3$/.test(n)) || subs[0];
   const captions = pick ? JSON.parse(await readFile(path.join(dir, pick), 'utf8')) : null;
   return { file: path.join(dir, file), info, captions };
 }
@@ -216,7 +272,7 @@ function why(e) {
   const m = String(e && e.message || e);
   if (/Sign in to confirm|not a bot/i.test(m)) return 'YouTube asked the downloader to sign in (it blocks some servers). Add a YTDLP_COOKIES secret or run the worker on a computer at home.';
   if (/Private video|Video unavailable|removed/i.test(m)) return 'YouTube says this video is private or unavailable.';
-  if (/ENOENT.*yt-dlp|spawn yt-dlp/i.test(m)) return 'yt-dlp isn’t installed where the worker runs.';
+  if (/ENOENT|spawn /i.test(m)) return 'A download tool (yt-dlp, deno, ffmpeg or Prism) isn’t installed where the worker runs: ' + m.slice(0, 120);
   return m.slice(0, 300);
 }
 

@@ -56,12 +56,25 @@ jobs:
         if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
         with:
           node-version: 22
-      - name: Install yt-dlp and ffmpeg
+      # The same tools Prism installs: yt-dlp's nightly build (keeps up with YouTube's
+      # changes), checked against its SHA2-256SUMS, and deno as its JavaScript runtime.
+      - name: Install yt-dlp (nightly), deno and ffmpeg
         if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
         run: |
           command -v ffmpeg >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ffmpeg; }
-          python3 -m pip install --user --quiet --upgrade "yt-dlp[default]"
-          yt-dlp --version
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          BASE=https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download
+          curl -fsSL -o yt-dlp_linux "$BASE/yt-dlp_linux"
+          curl -fsSL -o SUMS "$BASE/SHA2-256SUMS"
+          grep ' yt-dlp_linux$' SUMS | sha256sum -c -
+          mv yt-dlp_linux yt-dlp && chmod +x yt-dlp
+          curl -fsSL -o deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip
+          curl -fsSL -o deno.sha https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip.sha256sum
+          echo "$(awk '{print $1}' deno.sha)  deno.zip" | sha256sum -c -
+          unzip -q deno.zip && chmod +x deno
+          echo "YTDLP=$RUNNER_TEMP/tools/yt-dlp" >> "$GITHUB_ENV"
+          echo "DENO=$RUNNER_TEMP/tools/deno" >> "$GITHUB_ENV"
+          ./yt-dlp --version && ./deno --version | head -1
       - name: Download and save the waiting videos
         if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
         run: |

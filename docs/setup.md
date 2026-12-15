@@ -175,7 +175,9 @@ Drive files in place).
   first Drive folder; see 5a).
 - **From YouTube.** The page adds a waiting row. The **Download course
   videos** workflow (`.github/workflows/videos.yml`, every 15 minutes)
-  downloads it with yt-dlp (MP4 up to 720p), saves it and its parts in Drive,
+  downloads it the way the Prism download manager does (yt-dlp's nightly
+  build with deno as its JavaScript runtime, MP4 up to 720p; see the top of
+  `scripts/videos/fetch.mjs`), saves it and its parts in Drive,
   makes the transcript from YouTube's captions and fills in the title, channel
   and length. It uses the repository secrets the other workflows already use
   (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `GOOGLE_CLIENT_SECRET`).
@@ -187,8 +189,13 @@ Drive files in place).
   ```sh
   SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_KEY=<server key> \
   GOOGLE_CLIENT_ID=<client id> GOOGLE_CLIENT_SECRET=<client secret> \
-  node scripts/videos/fetch.mjs     # needs yt-dlp and ffmpeg
+  node scripts/videos/fetch.mjs     # needs yt-dlp, deno and ffmpeg
   ```
+
+  With the Prism app installed, the script uses Prism's own copies of
+  yt-dlp, deno and ffmpeg. Add `DOWNLOADER=prism` to have the Prism app do
+  the download itself (turn on Prism → Settings → MCP & CLI first), or
+  `YTDLP_COOKIES_FROM_BROWSER=chrome` to use your browser's YouTube sign-in.
 
 ## Natural reading voices made ahead
 
