@@ -81,7 +81,7 @@ const PYK = new Set('False None True and as assert async await break class conti
 const PYB = new Set('print len range int float str list dict set tuple sum min max abs round sorted enumerate zip map filter open type isinstance super input any all'.split(' '));
 function hiPy(code) {
   const re = /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|[rbfuRBFU]{0,2}"(?:\\.|[^"\\\n])*"|[rbfuRBFU]{0,2}'(?:\\.|[^'\\\n])*')|(\b\d[\d_]*(?:\.\d*)?(?:[eE][-+]?\d+)?j?\b)|(@\w+)|([A-Za-z_]\w*)/g;
-  let out = '', i = 0, m;
+  let out = '', i = 0, m, prev = '';
   while ((m = re.exec(code))) {
     out += esc(code.slice(i, m.index)); i = re.lastIndex;
     const [t, com, str, num, dec, id] = m;
@@ -89,9 +89,12 @@ function hiPy(code) {
     else if (str) out += `<span class="lk-s">${esc(str)}</span>`;
     else if (num) out += `<span class="lk-n">${esc(num)}</span>`;
     else if (dec) out += `<span class="lk-d">${esc(dec)}</span>`;
+    else if (prev === 'def' || prev === 'class') out += `<span class="lk-f">${esc(id)}</span>`;
+    else if (id === 'self' || id === 'cls') out += `<span class="lk-v">${esc(id)}</span>`;
     else if (PYK.has(id)) out += `<span class="lk-k">${esc(id)}</span>`;
     else if (PYB.has(id)) out += `<span class="lk-b">${esc(id)}</span>`;
     else out += esc(t);
+    prev = id || '';
   }
   return out + esc(code.slice(i));
 }
@@ -152,9 +155,20 @@ function styles() {
 .lab-nb{display:flex;flex-direction:column;gap:4px;max-width:980px}
 .lab-cell{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:4px 0;border-radius:8px;position:relative}
 .lab-gut{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:var(--mute);text-align:right;padding-top:12px}
-.lab-src,.lab-ed{margin:0;font:14px/1.5 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
-.lab-ed:focus{border-color:var(--ink);outline:none;box-shadow:0 0 0 2px var(--y)}
-.lab-ed{cursor:text;width:100%;min-height:44px;resize:none;overflow:hidden;display:block}
+.lab-nb{
+  /* Code colours from the course slide themes: light = "Get To Know Me", dark = "Programming Language Workshop for Beginners by Slidesgo" */
+  --lc-bg:#ffffff;--lc-line:#e7e7e7;--lc-edge:#cccccc;--lc-text:#4f4f4f;--lc-ink:#000000;--lc-mute:#9e9e9e;--lc-out:#f4f2f2;
+  --lc-red:#ff6b4d;--lc-orange:#ff8c00;--lc-yellow:#ffc600;--lc-green:#28c840;--lc-blue:#119bfe;--lc-purple:#df57bc;--lc-pink:#e2afde;--lc-errbg:#ff6b4d1f}
+:root.isdark .lab-nb{--lc-bg:#16191f;--lc-line:#2e323b;--lc-edge:#707070;--lc-text:#e7e7e7;--lc-ink:#ffffff;--lc-mute:#707070;--lc-out:#1f232b;
+  --lc-red:#ff5858;--lc-orange:#fcc642;--lc-yellow:#fcc642;--lc-green:#a5cf27;--lc-blue:#72d9f0;--lc-purple:#dba0db;--lc-pink:#dba0db;--lc-errbg:#ff585826}
+.lab-src,.lab-ed,.lab-hl{margin:0;font:14px/1.55 "IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;background:var(--lc-bg);color:var(--lc-text);border:1px solid var(--lc-line);border-left:4px solid var(--lc-blue);border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.lab-edw{position:relative}
+.lab-hl{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lab-ed{position:relative;cursor:text;width:100%;min-height:44px;resize:none;overflow:hidden;display:block;background:transparent;color:transparent;caret-color:var(--lc-ink)}
+.lab-ed::selection{background:#119bfe40;color:transparent}
+.lab-ed:focus{outline:none}
+.lab-edw:focus-within .lab-hl{border-color:var(--lc-edge);border-left-color:var(--lc-yellow);box-shadow:0 0 0 2px color-mix(in srgb,var(--lc-yellow) 45%,transparent)}
+.lab-cell.md .lab-ed{color:var(--ink);caret-color:var(--ink);background:var(--card);border:1px solid var(--line);border-left:4px solid var(--lc-pink);font-family:inherit}
 .lab-md{font-size:16px;line-height:1.65;padding:2px 4px;max-width:75ch}
 .lab-md h1,.lab-md h2,.lab-md h3{margin:.7em 0 .3em;line-height:1.2}.lab-md h1{font-size:28px}.lab-md h2{font-size:22px}.lab-md h3{font-size:18px}
 .lab-md p{margin:.4em 0 .7em}.lab-md img{max-width:100%}.lab-md code{font:.92em ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:0 4px}
@@ -162,11 +176,13 @@ function styles() {
 .lab-md table,.lab-out table{border-collapse:collapse;font-size:14px;margin:6px 0}.lab-md th,.lab-md td,.lab-out th,.lab-out td{border:1px solid var(--line);padding:4px 8px;text-align:right}
 .lab-md blockquote{margin:.5em 0;padding-left:12px;border-left:3px solid var(--line);color:var(--mute)}
 .lab-outs{display:flex;flex-direction:column;gap:2px;margin-top:4px}
-.lab-out{margin:0;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 12px;max-height:480px;overflow:auto}
-.lab-out.err{background:var(--redbg);color:var(--ink);border-radius:6px}
+.lab-out{margin:0;font:13.5px/1.5 "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 12px;max-height:480px;overflow:auto;background:var(--lc-out);color:var(--lc-text);border-radius:6px;border-left:4px solid var(--lc-line)}
+.lab-out.err{background:var(--lc-errbg);border-left-color:var(--lc-red)}
 .lab-out.html,.lab-out.md{font-family:inherit;white-space:normal}
 .lab-out.img img{max-width:100%;height:auto;background:#fff;border-radius:6px}
-.lk-k{color:var(--red);font-weight:600}.lk-b{color:var(--nec)}.lk-s{color:var(--ok)}.lk-c{color:var(--mute);font-style:italic}.lk-n{color:var(--nec)}.lk-d{color:var(--mute)}
+.lk-k{color:var(--lc-purple);font-weight:600}.lk-b{color:var(--lc-blue)}.lk-f{color:var(--lc-red);font-weight:600}.lk-v{color:var(--lc-orange);font-style:italic}.lk-s{color:var(--lc-green)}.lk-c{color:var(--lc-mute);font-style:italic}.lk-n{color:var(--lc-orange)}.lk-d{color:var(--lc-yellow)}
+.lab-out.html,.lab-out.md,.lab-out.img{background:transparent;border-left-color:transparent}
+.lab-gut{color:var(--lc-mute)}.lab-run .lab-gut{color:var(--lc-red)}
 .lab-edit .lab-cell:focus-within{background:color-mix(in srgb,var(--card) 60%,transparent);outline:1px solid var(--line)}
 .lab-ctl{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;opacity:.35}.lab-cell:focus-within .lab-ctl,.lab-cell:hover .lab-ctl{opacity:1}
 .lab-ctl button{min-height:28px;padding:2px 8px;font-size:12.5px}
@@ -640,7 +656,7 @@ async function showMine(mod, body, api, rec) {
       <button data-c="up" ${i ? '' : 'disabled'} aria-label="Move cell up">↑</button><button data-c="down" ${i < n - 1 ? '' : 'disabled'} aria-label="Move cell down">↓</button>
       <button data-c="type">${c.cell_type === 'code' ? 'Make text' : 'Make code'}</button>${c.cell_type === 'code' && (c.outputs || []).length ? '<button data-c="clear">Clear output</button>' : ''}<button data-c="del" aria-label="Delete cell">Delete</button></div>`;
     const inner = c.cell_type === 'code'
-      ? `<textarea class="lab-ed" spellcheck="false" autocapitalize="off" aria-label="Code cell ${i + 1}">${esc(c.source)}</textarea><div class="lab-outs">${outsHtml(c)}</div>`
+      ? `<div class="lab-edw"><pre class="lab-hl" aria-hidden="true">${hiPy(c.source)}\n</pre><textarea class="lab-ed" spellcheck="false" autocapitalize="off" aria-label="Code cell ${i + 1}">${esc(c.source)}</textarea></div><div class="lab-outs">${outsHtml(c)}</div>`
       : c.editing ? `<textarea class="lab-ed" spellcheck="true" aria-label="Text cell ${i + 1} (Markdown)">${esc(c.source)}</textarea>`
         : `<div class="lab-md ${c.source.trim() ? '' : 'empty'}">${c.source.trim() ? mdHtml(c.source, c) : 'Empty text cell. Double-click to write.'}</div>`;
     return `${i ? addRow(i) : addRow(0)}<div class="lab-cell ${c.cell_type === 'code' ? 'code' : 'md'}" data-i="${i}"><div class="lab-gut">${c.cell_type === 'code' ? `[${c.execution_count ?? ' '}]` : ''}</div><div class="lab-body">${inner}${ctl}</div></div>`;
@@ -651,7 +667,8 @@ async function showMine(mod, body, api, rec) {
       const i = +w.dataset.i, c = nb.cells[i];
       const ta = $('textarea', w);
       if (ta) {
-        ta.oninput = () => { c.source = ta.value; autosize(ta); touched(); };
+        const hl = $('.lab-hl', w);
+        ta.oninput = () => { c.source = ta.value; if (hl) hl.innerHTML = hiPy(ta.value) + '\n'; autosize(ta); touched(); };
         ta.onkeydown = async e => {
           if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); ta.setRangeText('    ', ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); return; }
           if (e.key === 'Escape') { ta.blur(); return; }
