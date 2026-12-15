@@ -112,7 +112,7 @@ function render(mod, el, api) {
 
   el.innerHTML = `<div class="kh">
   <section class="qbox" aria-labelledby="kh-l-${mod.id}">
-    <h2 id="kh-l-${mod.id}">Live in class</h2>
+    <h2 id="kh-l-${mod.id}">Live in Class</h2>
     ${live ? `<div class="kh-now">Live now · Game PIN <b>${esc(fmtPin(live.pin))}</b> <button class="pri" data-kh-join="${esc(live.pin)}">Join this game</button></div>` : ''}
     <p class="muted" style="margin:0">When your facilitator starts a kahoot, enter the game PIN shown on the screen. The game opens here, so you never leave the course.</p>
     <form class="kh-live" data-kh-pinform>
@@ -136,7 +136,7 @@ function render(mod, el, api) {
   </section>` : ''}
 
   <section class="qbox" aria-labelledby="kh-a-${mod.id}">
-    <h2 id="kh-a-${mod.id}">Assigned kahoots</h2>
+    <h2 id="kh-a-${mod.id}">Assigned Kahoots</h2>
     ${items.length ? `<div class="kh-list">${items.map(x => {
       const done = m.done[x.id], late = x.due && !done && new Date(x.due) < new Date();
       return `<div class="card kh-item">
