@@ -29,6 +29,7 @@ const courseUrl = slug => location.origin + location.pathname + (slug ? '?course
 // Week module types, loaded before app.js. Keep modules.js first; add one line per type.
 const MODULE_SCRIPTS = [
   'modules.js',
+  'kahoot.js',
 ];
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l' };
