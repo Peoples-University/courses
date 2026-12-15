@@ -79,6 +79,23 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 const PYK = new Set('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case'.split(' '));
 const PYB = new Set('print len range int float str list dict set tuple sum min max abs round sorted enumerate zip map filter open type isinstance super input any all'.split(' '));
+// Highlighted code as numbered lines. Spans never nest, so one left open at a line end is closed and reopened on the next line.
+function numbered(code, errAt) {
+  const out = []; let open = '';
+  for (const seg of hiPy(code).split('\n')) {
+    let s = open + seg; const lo = s.lastIndexOf('<span'), lc = s.lastIndexOf('</span>');
+    open = lo > lc ? s.slice(lo, s.indexOf('>', lo) + 1) : '';
+    if (open) s += '</span>';
+    out.push(s);
+  }
+  return out.map((l, i) => `<span class="ln${i + 1 === errAt ? ' err' : ''}" data-n="${i + 1}">${l || ' '}</span>`).join('');
+}
+// The cell line a run's error points at: the last "<cell>", line N in its traceback.
+function errLine(c) {
+  const e = (c.outputs || []).find(o => o.output_type === 'error'); if (!e) return 0;
+  const m = [...(e.traceback || []).join('\n').matchAll(/"<cell>", line (\d+)/g)].pop();
+  return m ? +m[1] : 0;
+}
 function hiPy(code) {
   const re = /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|[rbfuRBFU]{0,2}"(?:\\.|[^"\\\n])*"|[rbfuRBFU]{0,2}'(?:\\.|[^'\\\n])*')|(\b\d[\d_]*(?:\.\d*)?(?:[eE][-+]?\d+)?j?\b)|(@\w+)|([A-Za-z_]\w*)/g;
   let out = '', i = 0, m, prev = '';
@@ -135,7 +152,7 @@ function outHtml(o) {
 }
 const outsHtml = c => (c.outputs || []).map(outHtml).join('');
 function cellView(c) {
-  if (c.cell_type === 'code') return `<div class="lab-cell code"><div class="lab-gut">[${c.execution_count ?? ' '}]</div><div class="lab-body"><pre class="lab-src">${hiPy(c.source) || ' '}</pre><div class="lab-outs">${outsHtml(c)}</div></div></div>`;
+  if (c.cell_type === 'code') return `<div class="lab-cell code"><div class="lab-gut">[${c.execution_count ?? ' '}]</div><div class="lab-body"><pre class="lab-src">${numbered(c.source, errLine(c))}</pre><div class="lab-outs">${outsHtml(c)}</div></div></div>`;
   if (c.cell_type === 'raw') return `<div class="lab-cell raw"><div class="lab-gut"></div><div class="lab-body"><pre class="lab-src">${esc(c.source)}</pre></div></div>`;
   return `<div class="lab-cell md"><div class="lab-gut"></div><div class="lab-body lab-md">${mdHtml(c.source, c)}</div></div>`;
 }
@@ -161,6 +178,11 @@ function styles() {
   --lc-red:#ff5858;--lc-orange:#fcc642;--lc-yellow:#fcc642;--lc-green:#a5cf27;--lc-blue:#72d9f0;--lc-purple:#dba0db;--lc-pink:#dba0db;--lc-errbg:#ff585826}
 .lab-src,.lab-ed,.lab-hl{margin:0;font:14px/1.55 "IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;background:var(--lc-bg);color:var(--lc-text);border:1px solid var(--lc-line);border-left:4px solid var(--lc-blue);border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
 .lab-src,.lab-hl,.lab-md pre{max-height:none}
+.lab-cell.code .lab-src,.lab-hl,.lab-cell.code .lab-ed{padding-left:54px;background-image:linear-gradient(to right,var(--lc-out) 0 42px,var(--lc-line) 42px 43px,transparent 43px)}
+.lab-cell.code .lab-ed{background-image:none}
+.ln{display:block;position:relative}
+.ln::before{content:attr(data-n);position:absolute;left:-54px;width:34px;text-align:right;color:var(--lc-mute);font-size:12px;user-select:none;-webkit-user-select:none}
+.ln.err{background:var(--lc-errbg)}.ln.err::before{color:var(--lc-red);font-weight:600}
 .lab-edw{position:relative}
 .lab-hl{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .lab-ed{position:relative;cursor:text;width:100%;min-height:44px;resize:none;overflow:hidden;display:block;background:transparent;color:transparent;caret-color:var(--lc-ink)}
@@ -646,7 +668,8 @@ async function showMine(mod, body, api, rec) {
     const c = nb.cells[i];
     if (!c || c.cell_type !== 'code') return true;
     const outEl = $('.lab-outs', wrap), gut = $('.lab-gut', wrap);
-    c.outputs = []; outEl.innerHTML = ''; gut.textContent = '[*]'; wrap.classList.add('lab-run');
+    const hl = $('.lab-hl', wrap), mark = () => { if (hl) hl.innerHTML = numbered(c.source, errLine(c)); };
+    c.outputs = []; outEl.innerHTML = ''; mark(); gut.textContent = '[*]'; wrap.classList.add('lab-run');
     const r = await Py.run(c.source, o => {
       const last = c.outputs[c.outputs.length - 1];
       if (o.output_type === 'stream' && last && last.output_type === 'stream' && last.name === o.name) last.text += o.text;
@@ -655,6 +678,7 @@ async function showMine(mod, body, api, rec) {
     }).catch(e => ({ ok: false, fail: e }));
     wrap.classList.remove('lab-run');
     if (r.fail) { gut.textContent = '[ ]'; c.outputs.push({ output_type: 'error', ename: 'Python', evalue: r.fail.message, traceback: ['Python didn’t start: ' + r.fail.message] }); outEl.innerHTML = outsHtml(c); touched(); return false; }
+    mark();
     c.execution_count = r.stopped ? null : (rec.count = (rec.count || 0) + 1);
     gut.textContent = `[${c.execution_count ?? ' '}]`;
     touched();
@@ -677,7 +701,7 @@ async function showMine(mod, body, api, rec) {
       <button data-c="up" ${i ? '' : 'disabled'} aria-label="Move cell up">↑</button><button data-c="down" ${i < n - 1 ? '' : 'disabled'} aria-label="Move cell down">↓</button>
       <button data-c="type">${c.cell_type === 'code' ? 'Make text' : 'Make code'}</button>${c.cell_type === 'code' && (c.outputs || []).length ? '<button data-c="clear">Clear output</button>' : ''}<button data-c="del" aria-label="Delete cell">Delete</button></div>`;
     const inner = c.cell_type === 'code'
-      ? `<div class="lab-edw"><pre class="lab-hl" aria-hidden="true">${hiPy(c.source)}\n</pre><textarea class="lab-ed" spellcheck="false" autocapitalize="off" aria-label="Code cell ${i + 1}">${esc(c.source)}</textarea></div><div class="lab-outs">${outsHtml(c)}</div>`
+      ? `<div class="lab-edw"><pre class="lab-hl" aria-hidden="true">${numbered(c.source, errLine(c))}</pre><textarea class="lab-ed" spellcheck="false" autocapitalize="off" aria-label="Code cell ${i + 1}">${esc(c.source)}</textarea></div><div class="lab-outs">${outsHtml(c)}</div>`
       : c.editing ? `<textarea class="lab-ed" spellcheck="true" aria-label="Text cell ${i + 1} (Markdown)">${esc(c.source)}</textarea>`
         : `<div class="lab-md ${c.source.trim() ? '' : 'empty'}">${c.source.trim() ? mdHtml(c.source, c) : 'Empty text cell. Double-click to write.'}</div>`;
     return `${i ? addRow(i) : addRow(0)}<div class="lab-cell ${c.cell_type === 'code' ? 'code' : 'md'}" data-i="${i}"><div class="lab-gut">${c.cell_type === 'code' ? `[${c.execution_count ?? ' '}]` : ''}</div><div class="lab-body">${inner}${ctl}</div></div>`;
@@ -689,7 +713,7 @@ async function showMine(mod, body, api, rec) {
       const ta = $('textarea', w);
       if (ta) {
         const hl = $('.lab-hl', w);
-        ta.oninput = () => { c.source = ta.value; if (hl) hl.innerHTML = hiPy(ta.value) + '\n'; autosize(ta); touched(); };
+        ta.oninput = () => { c.source = ta.value; if (hl) hl.innerHTML = numbered(ta.value, errLine(c)); autosize(ta); touched(); };
         ta.onkeydown = async e => {
           if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); ta.setRangeText('    ', ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); return; }
           if (e.key === 'Escape') { ta.blur(); return; }
