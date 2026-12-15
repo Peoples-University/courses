@@ -32,6 +32,7 @@ const BUILD = '?v=' + (document.currentScript && new URL(document.currentScript.
 const MODULE_SCRIPTS = [
   'modules.js',
   'lab.js',
+  'kahoot.js',
 ];
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l' };
