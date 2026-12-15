@@ -349,7 +349,7 @@ function modBind(){const L=()=>modsOf().map(x=>({...x}));
 function modSettings(m){const T=MREG().get(m.type);if(!T||!T.settings)return;const api=modApi(m);
  modal(`<h2>${esc(mName(m))} settings</h2><form id="msetf">${T.settings(m,api)}</form><div class="row" style="margin-top:12px"><button class="pri" id="msetok">Save</button><button data-x>Cancel</button><span class="muted" id="msetmsg" aria-live="polite"></span></div>`);
  $('#msetok').onclick=async()=>{const x={...m};try{await (T.readSettings&&T.readSettings(x,$('#msetf'),api));}catch(e){$('#msetmsg').textContent=e.message||String(e);return;}api.saveMod(x);closeM();render();};}
-window.pupApp={get G(){return G},get S(){return S},get CUR(){return CUR},get SD(){return SD},saveG:()=>saveG(),save:()=>save(),render:()=>render(),FAC:()=>FAC(),LEAD:()=>LEAD(),ME:()=>ME(),modsOf,modById,mName,esc,modal:h=>modal(h),closeM:()=>closeM(),itag:t=>itag(t),when:t=>when(t)};
+window.pupApp={tabs:()=>tabs(),get G(){return G},get S(){return S},get CUR(){return CUR},get SD(){return SD},saveG:()=>saveG(),save:()=>save(),render:()=>render(),FAC:()=>FAC(),LEAD:()=>LEAD(),ME:()=>ME(),modsOf,modById,mName,esc,modal:h=>modal(h),closeM:()=>closeM(),itag:t=>itag(t),when:t=>when(t)};
 
 function setRole(r){S.role=r;try{sessionStorage.setItem('pup-role',r)}catch(e){}[['asP','p'],['asI','i'],['asL','l']].forEach(([id,k])=>$('#'+id).setAttribute('aria-pressed',String(k===r)));render();}
 $('#asP').onclick=()=>setRole('p');$('#asI').onclick=()=>setRole('i');$('#asL').onclick=()=>setRole('l')

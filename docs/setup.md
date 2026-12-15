@@ -123,6 +123,31 @@ What the function allows:
 The refresh token is stored in `public.google_connection`, which no signed-in
 user can read or write; only the function (service role) uses it.
 
+## 5a. Labs (Jupyter notebooks)
+
+A **Lab** is a week module (staff add it from a week's Overview with
+**+ Add a module**). Its notebook is a Colab file inside the course's Drive
+folders. Participants read it as a page, make their own copy, run Python in
+their browser (Pyodide, loaded from cdn.jsdelivr.net), keep the copy as a Colab
+in their own Google Drive (folder "People's University Labs") and submit it.
+
+1. **Reconnect Google Drive** as the Course Lead (Syllabus → Google Drive). The
+   function now also asks for `drive.file`, so it can create the course's
+   `Submissions` folder and put submitted notebooks in it. Until you reconnect,
+   submitting says the course's Google connection needs reconnecting.
+2. The connected account must be able to **edit** the course's first Drive
+   folder (the first one under Course settings), because `Submissions/<Lab
+   title>/` is made there.
+3. In Google Cloud Console → **Google Auth Platform → Data Access**, add the
+   scope `.../auth/drive.file`. Participants grant only this scope, and only
+   when they first save a copy: it lets the site see and change only the files
+   it made for them, nothing else in their Drive. It is a non-sensitive scope,
+   so it doesn't need Google's verification.
+
+Submissions are recorded in `public.lab_submissions` (participants read their
+own; staff read all and change only the grade, status and comments) and appear
+on the **Grading** tab.
+
 ## Natural reading voices made ahead
 
 Each reading has two natural (Kokoro-82M) voices whose audio is made once, so

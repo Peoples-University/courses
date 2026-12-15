@@ -29,6 +29,7 @@ const courseUrl = slug => location.origin + location.pathname + (slug ? '?course
 // Week module types, loaded before app.js. Keep modules.js first; add one line per type.
 const MODULE_SCRIPTS = [
   'modules.js',
+  'lab.js',
 ];
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l' };
@@ -53,8 +54,10 @@ const PERSONAL_KEYS = new Set(['pup-moved-anns', 'pup-theme', 'pup-tts-voice']);
 const isWeekKey = k => k === 'pup-s3-proto-v1' ||
   (k.startsWith('pup-proto-') && !SHARED_KEYS.has(k) && !STAFF_KEYS.has(k));
 const isTextKey = k => k.startsWith('pup-text-');
+// Each person's copy of a Lab notebook (site/lab.js): their own work, saved in user_state.
+const isLabKey = k => k.startsWith('pup-lab-');
 const managed = k => typeof k === 'string' &&
-  (SHARED_KEYS.has(k) || STAFF_KEYS.has(k) || PERSONAL_KEYS.has(k) || isWeekKey(k) || isTextKey(k));
+  (SHARED_KEYS.has(k) || STAFF_KEYS.has(k) || PERSONAL_KEYS.has(k) || isWeekKey(k) || isTextKey(k) || isLabKey(k));
 
 const isStaff = () => me && (me.role === 'facilitator' || me.role === 'lead');
 const isLead = () => me && me.role === 'lead';
@@ -242,6 +245,7 @@ async function loadAll(uid) {
     if (Object.keys(S).length && S.states) STORE.set(k, JSON.stringify(S));
   }
 
+  for (const [k, v] of Object.entries(U)) if (isLabKey(k)) STORE.set(k, JSON.stringify(v));
   for (const k of PERSONAL_KEYS) if (U[k] != null) STORE.set(k, typeof U[k] === 'string' ? U[k] : JSON.stringify(U[k]));
   for (const r of texts.data) STORE.set('pup-text-' + r.reading_key, JSON.stringify(r.body));
   for (const [k, v] of Object.entries(C)) if (SHARED_KEYS.has(k)) BASE.set(k, JSON.stringify(v));
@@ -340,7 +344,7 @@ async function save(k) {
   if (raw == null) {
     if (isTextKey(k) && isStaff())
       await sb.from('reading_texts').delete().eq('course_id', course.id).eq('reading_key', k.slice(9));
-    else if (PERSONAL_KEYS.has(k) || isWeekKey(k))
+    else if (PERSONAL_KEYS.has(k) || isWeekKey(k) || isLabKey(k))
       await sb.from('user_state').delete().eq('course_id', course.id).eq('user_id', me.user_id).eq('key', k);
     return;
   }
