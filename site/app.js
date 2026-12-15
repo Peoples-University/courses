@@ -285,9 +285,9 @@ function figs(){const done=Object.values(S.read).filter(Boolean).length,ok=S.att
 
 /* ---------- routing ---------- */
 let VIEWS=[['overview','Overview'],['read','Readings'],['watch','Videos'],['practice','Practice'],['quiz','Quiz'],['working-day','The Working Day'],['slides','Slides']];
-const compOf=v=>v===VIEWS[5][0]?'diagram':v;
-function vis(c){return FAC()||S.states[c]!=='hidden'}
-function tabs(){const v=view();if(isGen()){$('#tabs .wrap').innerHTML=genTabs(v);instBox();return;}$('#tabs .wrap').innerHTML=[0,1,6,2,3,4,5].map(i=>VIEWS[i]).filter(([id])=>id==='overview'||vis(compOf(id))).map(([id,n])=>`<a href="#${id}" class="${v===id?'on':''}">${n}${id==='read'&&FAC()&&askOpen()?` (${askOpen()} question${askOpen()===1?'':'s'})`:''}${id!=='overview'&&S.states[compOf(id)]==='locked'?' 🔒︎':''}</a>`).join('')+(FAC()?`<a href="#grading" class="${v==='grading'?'on':''}">Grading (${pendingCount()})</a>`:'');instBox();}
+const compOf=v=>v.startsWith('m/')?v.slice(2):v===VIEWS[5][0]?'diagram':v;
+function vis(c){return FAC()||(S.states[c]||'open')!=='hidden'}
+function tabs(){const v=view();if(isGen()){$('#tabs .wrap').innerHTML=genTabs(v);instBox();return;}$('#tabs .wrap').innerHTML=[VIEWS[0],...modsOf().map(m=>[mView(m),mName(m)])].filter(([id])=>id==='overview'||vis(compOf(id))).map(([id,n])=>`<a href="#${id}" class="${v===id?'on':''}">${n}${id==='read'&&FAC()&&askOpen()?` (${askOpen()} question${askOpen()===1?'':'s'})`:''}${id!=='overview'&&S.states[compOf(id)]==='locked'?' 🔒︎':''}</a>`).join('')+(FAC()?`<a href="#grading" class="${v==='grading'?'on':''}">Grading (${pendingCount()})</a>`:'');instBox();}
 const GENV=['syllabus','class-list','evaluations','approvals','layers'];function isGen(){return view()==='outline'||view()==='wiki'||FAC()&&GENV.includes(view());}let GENW=false;
 function genTabs(v){const wk=`<a href="#wiki" class="${v==='wiki'?'on':''}">Wiki${FAC()&&wPend().length?` (${wPend().length} request${wPend().length===1?'':'s'})`:''}</a>`;if(!FAC())return`<a href="#outline" class="${v==='outline'?'on':''}">Syllabus</a>`+wk;return`<a href="#outline" class="${v==='outline'?'on':''}">Course Outline</a><a href="#syllabus" class="${v==='syllabus'?'on':''}">Syllabus</a>${wk}<a href="#layers" class="${v==='layers'?'on':''}">Text Layers${LEAD()&&lPend().length?` (${lPend().length})`:''}</a><a href="#class-list" class="${v==='class-list'?'on':''}">Class List</a><a href="#evaluations" class="${v==='evaluations'?'on':''}">Evaluations</a>`+(LEAD()?`<a href="#approvals" class="${v==='approvals'?'on':''}">Approvals (${P.reqs.filter(r=>r.st==='pending').length})</a>`:'');}
 function genHeader(){GENW=true;const pend=P.reqs.filter(r=>r.st==='pending').length;$('#ctitle').textContent=CT();$('#h1').style.fontSize='';$('#h1').textContent='General';
@@ -303,13 +303,54 @@ function outline(){const show=SD.map((d,i)=>({d,i})).filter(({i})=>FAC()||G.sess
   ${st==='open'||FAC()?`<button data-olgo="${i}">Go to Week ${i+1}</button>`:''}</section>`}).join('')}`;
  document.querySelectorAll('[data-olgo]').forEach(b=>b.onclick=()=>{const i=+b.dataset.olgo;if(i!==CUR)loadSession(i);location.hash='overview';scrollTo(0,0);});}
 
-function view(){const h=location.hash.slice(1);if(/^wiki(\/|$)/.test(h))return'wiki';return[...VIEWS.map(x=>x[0]),'grading','syllabus','class-list','evaluations','approvals','outline','layers'].includes(h)?h:'overview';}
+function view(){const h=location.hash.slice(1);if(/^wiki(\/|$)/.test(h))return'wiki';return[...VIEWS.map(x=>x[0]),'grading','syllabus','class-list','evaluations','approvals','outline','layers'].includes(h)?h:/^m\/[\w-]+$/.test(h)&&modById(h.slice(2))?h:'overview';}
 function render(){if(view()!=='quiz'){clearInterval(qtick);qWatch(false);}tabs();strip();day();figs();if(view()!=='wiki')WDRAFT=null;if(isGen())genHeader();else if(GENW){GENW=false;header(CUR);}const v=view();stopTTS();
  const c=compOf(v);
  if(!FAC()&&G.sess[CUR]!=='open'&&!isGen()){$('#main').innerHTML=`<div class="qbox"><h2>This session is not open</h2><p>Your facilitator has not opened Session ${CUR+1} yet.</p></div>`;return;}
- if(v!=='overview'&&!['grading','syllabus','class-list','evaluations','approvals','outline','wiki','layers'].includes(v)&&!FAC()&&S.states[c]!=='open'){$('#main').innerHTML=`<div class="qbox"><h2>This part is locked</h2><p>Your facilitator will open it ${S.unlock[c]?'on '+esc(S.unlock[c].replace('T',' at ')):'during the session'}.</p></div>`;return;}
+ if(v!=='overview'&&!['grading','syllabus','class-list','evaluations','approvals','outline','wiki','layers'].includes(v)&&!FAC()&&(S.states[c]||'open')!=='open'){$('#main').innerHTML=`<div class="qbox"><h2>This part is locked</h2><p>Your facilitator will open it ${S.unlock[c]?'on '+esc(S.unlock[c].replace('T',' at ')):'during the session'}.</p></div>`;return;}
+ if(MODVIEW().includes(v)&&!modsOf().some(m=>mView(m)===v)){location.replace('#overview');return;}
+ if(v.startsWith('m/')){modPage(v.slice(2));return;}if(v==='grading'){grading();modGrading();return;}
  ({overview,read,watch,practice,quiz,grading,syllabus,'class-list':classList,evaluations,approvals,slides,outline,wiki,layers:layersPage,[VIEWS[5][0]]:SD[CUR].base===2?diagram:MINI[SD[CUR].mini]})[v]();}
 addEventListener('hashchange',()=>{HCTX=false;render();});
+/* ---------- week modules (see modules.js) ---------- */
+const BUILTIN=['read','slides','watch','practice','quiz','diagram'];
+const MODVIEW=()=>['read','slides','watch','practice','quiz',VIEWS[5][0]];
+const MREG=()=>window.pupModules||{get:()=>null,types:()=>[],newId:t=>t+'-'+Date.now().toString(36)};
+const courseSlug=()=>(window.pupCloud&&window.pupCloud.course&&window.pupCloud.course.slug)||'political-economy-101';
+function modsOf(n=CUR){const d=SD[n];if(!d)return[];const L=G.mods&&G.mods[d.k];if(Array.isArray(L))return L;
+ const out=BUILTIN.map(t=>({id:t,type:t}));
+ for(const T of MREG().types()){const sd=T.seed;if(sd&&(!sd.courses||sd.courses.includes(courseSlug()))&&(sd.week==='last'?n===SD.length-1:sd.week===n))out.push({id:T.type+'-seed',type:T.type});}
+ return out;}
+function setMods(list){G.mods=G.mods||{};G.mods[SD[CUR].k]=list;saveG();}
+function modById(id){return modsOf().find(m=>m.id===id)||null;}
+const isBuiltin=m=>BUILTIN.includes(m.type)&&m.id===m.type;
+function mView(m){return isBuiltin(m)?(m.type==='diagram'?VIEWS[5][0]:m.type):'m/'+m.id;}
+function mName(m){if(m.title)return m.title;if(isBuiltin(m)){const v=VIEWS.find(x=>x[0]===mView(m));return v?v[1]:m.type;}const T=MREG().get(m.type);return T?T.name:m.type;}
+function modApi(m){return{weekKey:SD[CUR].k,weekIndex:CUR,weekTitle:SD[CUR].t,lastWeek:CUR===SD.length-1,staff:FAC(),lead:LEAD(),me:ME(),course:courseSlug(),esc,modal:h=>modal(h),closeM:()=>closeM(),itag:t=>itag(t),when:t=>when(t),
+ state:x=>S.states[(x||m).id]||'open',isOpen:x=>(S.states[(x||m).id]||'open')==='open',
+ saveMod(x){x=x||m;const L=modsOf().map(y=>y.id===x.id?{...x}:y);setMods(L);},render:()=>render(),tabs:()=>tabs()};}
+function modDesc(m){const T=MREG().get(m.type);try{return T&&T.overview?T.overview(m,modApi(m)):(T?T.about:'This module type isn’t available on this site.')}catch(e){return'';}}
+function modPage(id){const m=modById(id),T=m&&MREG().get(m.type);const el=$('#main');
+ if(!T){el.innerHTML=`<div class="qbox"><h2>${esc(m?mName(m):'Module')}</h2><p>This module type isn’t available on this site yet.</p></div>`;return;}
+ try{T.render(m,el,modApi(m));}catch(e){console.error(e);el.innerHTML=`<div class="qbox"><h2>${esc(mName(m))}</h2><p>This page couldn’t be shown: ${esc(e.message||e)}</p></div>`;}}
+function modPending(){let n=0;for(const T of MREG().types())if(T.pending)try{n+=+T.pending(modApi({id:''}))||0}catch(e){}return n;}
+function modGrading(){for(const T of MREG().types())if(T.grading){const el=document.createElement('section');el.style.marginTop='32px';$('#main').appendChild(el);try{T.grading(el,modApi({id:''}));}catch(e){console.error(e);}}}
+function modCtl(m,i,n){if(!m)return'';const T=MREG().get(m.type);return`<div class="row" style="gap:6px;margin:8px 0;flex-wrap:wrap"><button data-mmv="${esc(m.id)}|-1" ${i?'':'disabled'} aria-label="Move ${esc(mName(m))} earlier">↑</button><button data-mmv="${esc(m.id)}|1" ${i<n-1?'':'disabled'} aria-label="Move ${esc(mName(m))} later">↓</button><button data-mren="${esc(m.id)}">Rename</button>${T&&T.settings?`<button data-mset="${esc(m.id)}">Settings</button>`:''}<button data-mrm="${esc(m.id)}">Remove</button></div>`;}
+function modBind(){const L=()=>modsOf().map(x=>({...x}));
+ document.querySelectorAll('[data-mmv]').forEach(b=>b.onclick=()=>{const[id,d]=b.dataset.mmv.split('|'),l=L(),i=l.findIndex(x=>x.id===id),j=i+ +d;if(i<0||j<0||j>=l.length)return;[l[i],l[j]]=[l[j],l[i]];setMods(l);render();});
+ document.querySelectorAll('[data-mrm]').forEach(b=>b.onclick=()=>{const m=modById(b.dataset.mrm);modal(`<h2>Remove ${esc(mName(m))} from this week?</h2><p class="muted">Its tab goes away for everyone. Nothing is deleted: add it again later and its content and everyone’s work come back.</p><div class="row"><button class="pri" id="mrmok">Remove</button><button data-x>Cancel</button></div>`);$('#mrmok').onclick=()=>{setMods(L().filter(x=>x.id!==m.id));closeM();render();};});
+ document.querySelectorAll('[data-mren]').forEach(b=>b.onclick=()=>{const m=modById(b.dataset.mren);modal(`<h2>Rename ${esc(mName(m))}</h2><label>Tab name <input id="mrnv" value="${esc(mName(m))}" style="width:100%"></label><p class="muted">Leave it empty to use the standard name.</p><div class="row"><button class="pri" id="mrnok">Save</button><button data-x>Cancel</button></div>`);$('#mrnok').onclick=()=>{const t=$('#mrnv').value.trim();setMods(L().map(x=>x.id===m.id?{...x,title:t||undefined}:x));closeM();render();};});
+ document.querySelectorAll('[data-mset]').forEach(b=>b.onclick=()=>modSettings(modById(b.dataset.mset)));
+ const a=$('#madd');if(a)a.onclick=()=>{const have=new Set(modsOf().map(x=>x.id));
+  const opts=[...BUILTIN.filter(t=>!have.has(t)).map(t=>({k:'b:'+t,name:mName({id:t,type:t}),about:'Built in: put it back on this week.'})),...MREG().types().map(T=>({k:'t:'+T.type,name:T.name,about:T.about}))];
+  modal(`<h2>Add a module to Session ${CUR+1}</h2>${opts.length?`<div style="display:grid;gap:8px">${opts.map(o=>`<button data-madd="${esc(o.k)}" style="text-align:left"><b>${esc(o.name)}</b><br><span class="muted">${esc(o.about||'')}</span></button>`).join('')}</div>`:'<p class="muted">Every module is already on this week.</p>'}<div class="row" style="margin-top:12px"><button data-x>Cancel</button></div>`);
+  document.querySelectorAll('[data-madd]').forEach(x=>x.onclick=()=>{const[k,t]=x.dataset.madd.split(':');let m;if(k==='b')m={id:t,type:t};else{const T=MREG().get(t);m={id:MREG().newId(t),type:t};if(T.create)try{T.create(m,modApi(m))}catch(e){}}
+   setMods([...L(),m]);if(S.states[m.id]==null){S.states[m.id]='open';save();}closeM();if(k==='t'&&MREG().get(t).settings)modSettings(modById(m.id));else render();});};}
+function modSettings(m){const T=MREG().get(m.type);if(!T||!T.settings)return;const api=modApi(m);
+ modal(`<h2>${esc(mName(m))} settings</h2><form id="msetf">${T.settings(m,api)}</form><div class="row" style="margin-top:12px"><button class="pri" id="msetok">Save</button><button data-x>Cancel</button><span class="muted" id="msetmsg" aria-live="polite"></span></div>`);
+ $('#msetok').onclick=async()=>{const x={...m};try{await (T.readSettings&&T.readSettings(x,$('#msetf'),api));}catch(e){$('#msetmsg').textContent=e.message||String(e);return;}api.saveMod(x);closeM();render();};}
+window.pupApp={get G(){return G},get S(){return S},get CUR(){return CUR},get SD(){return SD},saveG:()=>saveG(),save:()=>save(),render:()=>render(),FAC:()=>FAC(),LEAD:()=>LEAD(),ME:()=>ME(),modsOf,modById,mName,esc,modal:h=>modal(h),closeM:()=>closeM(),itag:t=>itag(t),when:t=>when(t)};
+
 function setRole(r){S.role=r;try{sessionStorage.setItem('pup-role',r)}catch(e){}[['asP','p'],['asI','i'],['asL','l']].forEach(([id,k])=>$('#'+id).setAttribute('aria-pressed',String(k===r)));render();}
 $('#asP').onclick=()=>setRole('p');$('#asI').onclick=()=>setRole('i');$('#asL').onclick=()=>setRole('l')
 
@@ -321,12 +362,12 @@ function overview(){
   diagram:SD[CUR].ideaDesc,slides:`${slidesOf(CUR).length} slide${slidesOf(CUR).length===1?'':'s'} with speaker notes · add your own notes and share them`};
  const route={read:'read',watch:'watch',practice:'practice',quiz:'quiz',diagram:VIEWS[5][0],slides:'slides'};
  $('#main').innerHTML=(FAC()?`<div class="row" style="margin-bottom:10px"><label>Session ${CUR+1} for participants <select id="sst">${['open','locked','hidden'].map(o=>`<option ${o===G.sess[CUR]?'selected':''}>${o}</option>`).join('')}</select></label></div>`:'')+(FAC()?`<p class="muted" style="margin-top:0">Facilitator view: set each part to open, locked or hidden, and optionally a time it opens. Use the menu above to open, lock or hide the whole session. Switch back to Participant to see the result.</p>`:'')+
- `<div class="grid">${[0,5,1,2,3,4].map(i=>COMPS[i]).filter(c=>vis(c.id)).map(c=>{const st=S.states[c.id];
+ `<div class="grid">${modsOf().map(m=>{const B=COMPS.find(c=>c.id===m.id&&m.type===m.id);return B?{...B,name:m.title||B.name,mod:m}:{id:m.id,name:mName(m),mod:m,extra:1};}).filter(c=>vis(c.id)).map((c,ci,all)=>{const st=S.states[c.id]||'open';if(c.extra){desc[c.id]=modDesc(c.mod);route[c.id]='m/'+c.id;}
   return`<div class="card ${st!=='open'?'locked':''}"><span class="state ${st==='open'?'open':''}">${st==='open'?'Open':st==='locked'?'Locked':'Hidden from participants'}</span>
   <h3>${c.name}</h3><div class="meta">${desc[c.id]}</div>
   ${c.id==='read'?`<div class="meter" aria-hidden="true"><i style="width:${Object.values(S.read).filter(Boolean).length/READINGS.length*100}%"></i></div>`:''}
   ${FAC()?`<div class="inst"><select data-st="${c.id}" aria-label="State of ${c.name}">${['open','locked','hidden'].map(o=>`<option ${o===st?'selected':''}>${o}</option>`).join('')}</select><label>Opens <input type="datetime-local" data-un="${c.id}" value="${esc(S.unlock[c.id]||'')}"></label></div>`:''}
-  <a class="go" href="#${route[c.id]}"><button ${st!=='open'&&!FAC()?'disabled':''}>${st!=='open'&&!FAC()?'Locked':'Open'}</button></a></div>`}).join('')}</div>
+  ${FAC()?modCtl(c.mod,ci,all.length):''}<a class="go" href="#${route[c.id]}"><button ${st!=='open'&&!FAC()?'disabled':''}>${st!=='open'&&!FAC()?'Locked':'Open'}</button></a></div>`}).join('')}</div>${FAC()?`<div class="row" style="margin-top:12px"><button id="madd">+ Add a module</button><span class="muted">Add, remove, rename or reorder this week’s parts. Participants see them as tabs.</span></div>`:''}
   ${`<h2 style="margin-top:28px">Your record this session</h2><div class="scroll"><table><thead><tr><th>Activity</th><th>Result</th><th>Detail</th></tr></thead><tbody>
   ${S.trials.map(t=>{const s=trialScore(t);return`<tr><td>Opening quiz</td><td class="n">${s.txt}</td><td>${esc(t.when)}${s.pend?' · discussion awaiting grading':''}</td></tr>`}).join('')}
   ${Object.entries(groupBy(S.attempts)).map(([k,v])=>`<tr><td>Quantitative problems: ${esc((S.tpls.find(t=>t.id===k)||{title:'Removed type'}).title)}</td><td class="n">${v.filter(a=>a.ok).length}/${v.length}</td><td>correct of tries</td></tr>`).join('')}
@@ -334,7 +375,7 @@ function overview(){
   ${!S.trials.length&&!S.attempts.length&&!S.subs.some(x=>x.who==='You')?'<tr><td colspan="3" class="muted">Nothing yet this session.</td></tr>':''}
   </tbody></table></div>`}`;
  const sst=$('#sst');if(sst)sst.onchange=()=>{G.sess[CUR]=sst.value;saveG();strip();};
- document.querySelectorAll('[data-st]').forEach(s=>s.onchange=()=>{S.states[s.dataset.st]=s.value;save();render();});
+ document.querySelectorAll('[data-st]').forEach(s=>s.onchange=()=>{S.states[s.dataset.st]=s.value;save();render();});modBind();
  document.querySelectorAll('[data-un]').forEach(s=>s.onchange=()=>{S.unlock[s.dataset.un]=s.value;save();});
 }
 function groupBy(a){const o={};for(const x of a)(o[x.tpl]=o[x.tpl]||[]).push(x);return o;}
@@ -840,7 +881,7 @@ function write(){const I=FAC();
 function pqRead(){document.querySelectorAll('[data-pe]').forEach(t=>{const p=S.prompts.find(x=>x.id===t.dataset.pe);if(p)p.text=t.value;});}
 
 /* ---------- grading ---------- */
-function pendingCount(){return S.subs.filter(x=>x.status==='Submitted').length+S.qsubs.reduce((n,q)=>n+q.answers.filter(a=>a.pts==null).length,0);}
+function pendingCount(){return modPending()+S.subs.filter(x=>x.status==='Submitted').length+S.qsubs.reduce((n,q)=>n+q.answers.filter(a=>a.pts==null).length,0);}
 
 
 /* ---------- quiz ---------- */
@@ -2667,7 +2708,7 @@ READINGS[0].head=READINGS[0].head||'Chapter 6: The Buying and Selling of Labour-
 loadSession(CUR);
 [['asP','p'],['asI','i'],['asL','l']].forEach(([id,k])=>$('#'+id).setAttribute('aria-pressed',String(k===S.role)));
 let pendingR=false;
-addEventListener('storage',e=>{if(e.key===PK&&e.newValue){try{P=JSON.parse(e.newValue)}catch(x){}if(['grading','class-list','evaluations','approvals','syllabus'].includes(view())&&!document.activeElement.matches('input,textarea,select'))render();else instBox();return;}if(e.key===GK&&e.newValue){try{const n=JSON.parse(e.newValue);const k0=SD[CUR].k;G.sess=n.sess;G.syl=n.syl;G.title=n.title;G.weeks=n.weeks||G.weeks;buildSD();const ni=SD.findIndex(d=>d.k===k0);if(ni<0||ni!==CUR){loadSession(Math.max(0,ni));}else{READINGS=sylR(CUR);header(CUR);}}catch(x){}strip();figs();if(['read','overview'].includes(view()))render();if(!FAC()&&G.sess[CUR]!=='open')render();return;}if(e.key&&e.key.startsWith('pup-text-')){if(view()==='read')read();return;}if(e.key!==KEY||!e.newValue)return;let n;try{n=JSON.parse(e.newValue)}catch(x){return;}const role=S.role;S=n;S.role=role;fill();
+addEventListener('storage',e=>{if(e.key===PK&&e.newValue){try{P=JSON.parse(e.newValue)}catch(x){}if(['grading','class-list','evaluations','approvals','syllabus'].includes(view())&&!document.activeElement.matches('input,textarea,select'))render();else instBox();return;}if(e.key===GK&&e.newValue){try{const n=JSON.parse(e.newValue);const k0=SD[CUR].k;G.sess=n.sess;G.syl=n.syl;G.title=n.title;G.weeks=n.weeks||G.weeks;G.mods=n.mods;buildSD();const ni=SD.findIndex(d=>d.k===k0);if(ni<0||ni!==CUR){loadSession(Math.max(0,ni));}else{READINGS=sylR(CUR);header(CUR);}}catch(x){}strip();figs();if(['read','overview'].includes(view()))render();if(!FAC()&&G.sess[CUR]!=='open')render();return;}if(e.key&&e.key.startsWith('pup-text-')){if(view()==='read')read();return;}if(e.key!==KEY||!e.newValue)return;let n;try{n=JSON.parse(e.newValue)}catch(x){return;}const role=S.role;S=n;S.role=role;fill();
  const run=S.qrun&&!S.qrun.done&&view()==='quiz'&&role==='p';const typing=document.activeElement&&/^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)&&$('#main').contains(document.activeElement);
  if(run){tabs();return;}if(typing){pendingR=true;return;}figs();tabs();if(view()!=='read'&&view()!==VIEWS[5][0])render();});
 addEventListener('focusout',()=>setTimeout(()=>{if(pendingR&&!(document.activeElement&&/^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName))){pendingR=false;render();}},50));

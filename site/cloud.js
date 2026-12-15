@@ -26,6 +26,10 @@ const NEXT_KEY = 'pup-course-next';
 const SITE_NAME = "People's University Courses";
 const urlCourse = () => (new URLSearchParams(location.search).get('course') || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
 const courseUrl = slug => location.origin + location.pathname + (slug ? '?course=' + encodeURIComponent(slug) : '');
+// Week module types, loaded before app.js. Keep modules.js first; add one line per type.
+const MODULE_SCRIPTS = [
+  'modules.js',
+];
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l' };
 const ROLE_NAME = { participant: 'Participant', facilitator: 'Facilitator', lead: 'Course Lead' };
@@ -890,6 +894,8 @@ async function start() {
   await loadRoster();
   installStorageBridge();
   $('#cloudScreen')?.remove();
+  // Week module types (modules.js is the registry; each type registers itself).
+  for (const f of MODULE_SCRIPTS) await loadScript(f);
   await loadScript('app.js');
   accountBar(user.email);
 }
