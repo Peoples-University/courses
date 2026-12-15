@@ -181,7 +181,7 @@ function styles() {
 .lab-cell.code .lab-src,.lab-hl,.lab-cell.code .lab-ed{padding-left:54px;background-image:linear-gradient(to right,var(--lc-out) 0 42px,var(--lc-line) 42px 43px,transparent 43px)}
 .lab-cell.code .lab-ed{background-image:none}
 .ln{display:block;position:relative}
-.ln::before{content:attr(data-n);position:absolute;left:-54px;width:34px;text-align:right;color:var(--lc-mute);font-size:12px;user-select:none;-webkit-user-select:none}
+.ln::before{content:attr(data-n);position:absolute;left:-54px;width:34px;text-align:right;color:var(--lc-blue);font-size:12px;user-select:none;-webkit-user-select:none}
 .ln.err{background:var(--lc-errbg)}.ln.err::before{color:var(--lc-red);font-weight:600}
 .lab-edw{position:relative}
 .lab-hl{position:absolute;inset:0;pointer-events:none;overflow:hidden}
