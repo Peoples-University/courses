@@ -319,6 +319,23 @@ def _pup_emit(kind, v):
 def display(*objs, **kw):
     for o in objs: _pup_emit('display_data', o)
 builtins.display = display
+import types
+class HTML:
+    def __init__(self, data=''): self.data = data
+    def _repr_html_(self): return self.data
+class Markdown:
+    def __init__(self, data=''): self.data = data
+    def _repr_markdown_(self): return self.data
+class Math:
+    def __init__(self, data=''): self.data = data
+    def _repr_latex_(self): return '$$' + self.data.strip('$') + '$$'
+class Latex(Math):
+    def _repr_latex_(self): return self.data
+def clear_output(wait=False): pass
+_ipy = types.ModuleType('IPython'); _ipyd = types.ModuleType('IPython.display')
+for _n, _v in dict(display=display, HTML=HTML, Markdown=Markdown, Math=Math, Latex=Latex, clear_output=clear_output).items(): setattr(_ipyd, _n, _v)
+_ipy.display = _ipyd
+sys.modules.setdefault('IPython', _ipy); sys.modules.setdefault('IPython.display', _ipyd)
 def _pup_input(prompt=''):
     raise RuntimeError("input() can't ask for typing here. Set the value in the code instead.")
 builtins.input = _pup_input
@@ -842,7 +859,8 @@ async function grading(el, api) {
 window.pupModules.register('lab', {
   name: 'Lab',
   about: 'A Jupyter notebook from the course Drive (a Colab). Participants read it, run and edit their own copy in the browser, keep it in their Google Drive and submit it for grading.',
-  seed: { courses: ['political-economy-101'], week: 'last' },
+  // The sample Lab (a copy of a descriptive-statistics problem set) in the course Drive folder.
+  seed: { courses: ['political-economy-101'], week: 'last', with: { file: '16k2mps48XdXxfNB7MOOytW30QWMM2kJM', points: 10 } },
   overview(mod) {
     const s = mySub(mod), rec = mine(mod);
     const base = mod.about || 'Jupyter notebook: read the Lab, then run and edit your own copy in the browser';

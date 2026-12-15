@@ -18,7 +18,7 @@
 //     render(mod, el, api)               // draws the module's page into el
 //     pending(api) -> number             // optional: items waiting in Grading
 //     grading(el, api)                   // optional: draws a Grading section
-//     seed: { courses: ['slug'], week: 'last' }   // optional: on by default
+//     seed: { courses: ['slug'], week: 'last', with: { ...settings } }   // optional: on by default
 //   });
 //
 // api (from app.js): { weekKey, weekIndex, staff, lead, me, course, esc, modal,

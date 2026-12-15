@@ -319,7 +319,7 @@ const MREG=()=>window.pupModules||{get:()=>null,types:()=>[],newId:t=>t+'-'+Date
 const courseSlug=()=>(window.pupCloud&&window.pupCloud.course&&window.pupCloud.course.slug)||'political-economy-101';
 function modsOf(n=CUR){const d=SD[n];if(!d)return[];const L=G.mods&&G.mods[d.k];if(Array.isArray(L))return L;
  const out=BUILTIN.map(t=>({id:t,type:t}));
- for(const T of MREG().types()){const sd=T.seed;if(sd&&(!sd.courses||sd.courses.includes(courseSlug()))&&(sd.week==='last'?n===SD.length-1:sd.week===n))out.push({id:T.type+'-seed',type:T.type});}
+ for(const T of MREG().types()){const sd=T.seed;if(sd&&(!sd.courses||sd.courses.includes(courseSlug()))&&(sd.week==='last'?n===SD.length-1:sd.week===n))out.push({...(sd.with||{}),id:T.type+'-seed',type:T.type});}
  return out;}
 function setMods(list){G.mods=G.mods||{};G.mods[SD[CUR].k]=list;saveG();}
 function modById(id){return modsOf().find(m=>m.id===id)||null;}
