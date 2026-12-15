@@ -205,6 +205,13 @@ async function putNotebook(course: string, existing: string | null, meta: { name
   });
   return r.id;
 }
+// ------------------------------------------------------------------ course videos
+// The same folder names the first course already uses, made if missing.
+export const VIDEO_FOLDERS = { top: 'Videos', full: 'Originals', part: 'Video Playback Parts (for the course app)' };
+async function videoFolder(course: string, root: string, kind: 'full' | 'part'): Promise<string> {
+  const top = await folderIn(course, root, VIDEO_FOLDERS.top);
+  return folderIn(course, top, kind === 'part' ? VIDEO_FOLDERS.part : VIDEO_FOLDERS.full);
+}
 const safeName = (v: unknown, max = 80) => String(v ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // ------------------------------------------------------------------ actions
@@ -355,6 +362,39 @@ async function handle(req: Request, c: Caller, b: Record<string, any>): Promise<
       const { error } = await db.from('lab_submissions').upsert(row, { onConflict: 'course_id,module_id,user_id' });
       if (error) throw new Fail('db_error', 500, error.message);
       return json(req, { drive_file_id: fileId, submitted_at: row.submitted_at, status: 'submitted', name: `${title} – ${who}.ipynb` });
+    }
+    case 'video_upload': {
+      // Staff: start an upload of a video (or one playback part of it) into
+      // the course Drive. The page then sends the bytes straight to Google
+      // through the returned upload link, so large files never pass through
+      // this function. Full files go to Videos/Originals; parts (each under
+      // 7 MB, which is how the site plays videos) go to Videos/Video Playback
+      // Parts (for the course app).
+      need(c, 'staff');
+      if (!c.folders.length) throw new Fail('no_drive_folder', 409);
+      const kind = b.kind === 'part' ? 'part' : 'full';
+      const size = Number(b.size);
+      if (!Number.isFinite(size) || size <= 0) throw new Fail('bad_request');
+      if (kind === 'part' && size > 7_000_000) throw new Fail('too_big', 413, 'A playback part must be under 7 MB.');
+      if (size > 5_000_000_000) throw new Fail('too_big', 413, 'The video is over 5 GB.');
+      const mime = /^video\/[a-z0-9.+-]+$/i.test(String(b.mime ?? '')) ? String(b.mime) : 'video/mp4';
+      const name = safeName(b.name, 120);
+      if (!name) throw new Fail('bad_request');
+      const origin = req.headers.get('origin') ?? '';
+      const parent = await videoFolder(c.course, c.folders[0], kind);
+      const r = await g(c.course, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,size', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json; charset=UTF-8',
+          'x-upload-content-type': mime, 'x-upload-content-length': String(size),
+          // Google lets a browser on this origin send the bytes to the link.
+          ...(ORIGINS.has(origin) ? { origin } : {}),
+        },
+        body: JSON.stringify({ name, mimeType: mime, parents: [parent] }),
+      });
+      const url = r.headers.get('location');
+      if (!url) throw new Fail('google_error', 502, 'Google gave no upload link.');
+      return json(req, { upload_url: url, folder: parent });
     }
     default:
       throw new Fail('unknown_action');

@@ -156,6 +156,40 @@ any file inside a folder whose name starts with "Staff Only", and the
 solution's file ID is kept in staff-only data (`staff_content`), not in the
 module that participants can read.
 
+## 5b. Adding videos (YouTube links and uploads)
+
+Staff add videos on a week's **Videos** page, in the **Videos Added This
+Week** box (**+ Add a Video**). Each video is kept in the course Drive the same
+way as the first course videos: the whole file in `Videos/Originals`, and a
+copy cut into parts of 7,000,000 bytes in `Videos/Video Playback Parts (for
+the course app)`, which the page fetches in order and joins when someone
+presses Play. The folders are found (or made) inside the course's first Drive
+folder. Videos are listed in `public.course_videos`: participants see ready
+ones; staff see, edit, reorder and remove all of them (removing leaves the
+Drive files in place).
+
+- **Upload a File.** The page asks the `google` function for a Drive upload
+  link (action `video_upload`, staff only) and sends the file straight to
+  Google, so large files never pass through the function. This needs the same
+  Google connection as Labs (`drive.file`, and edit access to the course's
+  first Drive folder; see 5a).
+- **From YouTube.** The page adds a waiting row. The **Download course
+  videos** workflow (`.github/workflows/videos.yml`, every 15 minutes)
+  downloads it with yt-dlp (MP4 up to 720p), saves it and its parts in Drive,
+  makes the transcript from YouTube's captions and fills in the title, channel
+  and length. It uses the repository secrets the other workflows already use
+  (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `GOOGLE_CLIENT_SECRET`).
+  YouTube sometimes asks servers to sign in; the video then shows "Didn't
+  work" with that reason. Either add a repository secret **YTDLP_COOKIES**
+  (a `cookies.txt` export from a signed-in browser) and press **Try Again**,
+  or run the worker on your own computer, where YouTube rarely asks:
+
+  ```sh
+  SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_KEY=<server key> \
+  GOOGLE_CLIENT_ID=<client id> GOOGLE_CLIENT_SECRET=<client secret> \
+  node scripts/videos/fetch.mjs     # needs yt-dlp and ffmpeg
+  ```
+
 ## Natural reading voices made ahead
 
 Each reading has two natural (Kokoro-82M) voices whose audio is made once, so

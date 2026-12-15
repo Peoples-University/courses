@@ -1,0 +1,69 @@
+name: Download course videos
+# Downloads the YouTube videos staff add on a week's Videos page and saves
+# them in the course Drive (Videos/Originals, plus playback parts under 7 MB in
+# Videos/Video Playback Parts), with a transcript from YouTube's captions. See
+# scripts/videos/fetch.mjs.
+#
+# Runs every 15 minutes and quits at once when nothing is waiting. Uses the
+# repository secrets SUPABASE_ACCESS_TOKEN and SUPABASE_PROJECT_REF (to look up
+# the project's server key; nothing is printed) and GOOGLE_CLIENT_SECRET (the
+# same Google client the "google" server function uses). Optional secret
+# YTDLP_COOKIES: a cookies.txt export, for when YouTube asks the downloader to
+# sign in. GitHub pauses scheduled workflows after 60 days with no commits; run
+# it by hand from the Actions tab (Run workflow) to start it again.
+on:
+  schedule:
+    - cron: '3,18,33,48 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: videos
+  cancel-in-progress: false
+env:
+  GOOGLE_CLIENT_ID: 336767602106-kifmp3474i6mhlf6ess8vgfoduqhcam6.apps.googleusercontent.com
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      COOKIES: ${{ secrets.YTDLP_COOKIES }}
+    steps:
+      - name: Look for waiting videos
+        id: count
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_REF" ] || [ -z "$GOOGLE_CLIENT_SECRET" ]; then
+            echo "Secrets are not set yet; skipping."; echo "waiting=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          KEY=$(curl -fsS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/api-keys?reveal=true" |
+            jq -r '([.[] | select(.type == "secret" and .api_key != null)] + [.[] | select(.name == "service_role")])[0].api_key // empty')
+          [ -n "$KEY" ] || { echo "Could not look up the server key."; exit 1; }
+          echo "::add-mask::$KEY"
+          echo "SUPABASE_SERVICE_KEY=$KEY" >> "$GITHUB_ENV"
+          echo "SUPABASE_URL=https://$SUPABASE_PROJECT_REF.supabase.co" >> "$GITHUB_ENV"
+          AUTH=(-H "apikey: $KEY")
+          case "$KEY" in sb_*) ;; *) AUTH+=(-H "Authorization: Bearer $KEY");; esac
+          N=$(curl -fsS "${AUTH[@]}" -H "Prefer: count=exact" -H "Range: 0-0" -o /dev/null -D - \
+            "https://$SUPABASE_PROJECT_REF.supabase.co/rest/v1/course_videos?or=(status.eq.pending,status.eq.working)&source=eq.youtube&select=id" |
+            tr -d '\r' | awk -F/ 'tolower($0) ~ /^content-range/ {print $2}')
+          echo "Videos waiting: ${N:-0}"
+          echo "waiting=${N:-0}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
+      - uses: actions/setup-node@v4
+        if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
+        with:
+          node-version: 22
+      - name: Install yt-dlp and ffmpeg
+        if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ffmpeg; }
+          python3 -m pip install --user --quiet --upgrade "yt-dlp[default]"
+          yt-dlp --version
+      - name: Download and save the waiting videos
+        if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
+        run: |
+          if [ -n "$COOKIES" ]; then printf '%s\n' "$COOKIES" > "$RUNNER_TEMP/cookies.txt"; export YTDLP_COOKIES="$RUNNER_TEMP/cookies.txt"; fi
+          node scripts/videos/fetch.mjs

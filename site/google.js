@@ -115,10 +115,74 @@ function explain(e) {
     case 'cancelled': return 'Google sign-in was closed before it finished.';
     case 'missing_scopes': return 'Google didn’t grant all the access the course needs (' + (e.message || '') + '). Connect again and tick every box.';
     case 'no_refresh_token': return 'Google didn’t send a lasting key. Remove this app’s access at myaccount.google.com/connections, then connect again.';
+    case 'no_drive_folder': return 'This course has no Drive folder yet. The Course Lead adds one under Course Settings on the Syllabus page.';
+    case 'too_big': return e.message || 'That file is too large.';
     case 'not_a_file': return 'That Drive item is a Google Doc or Sheet, not a file the app can open.';
     default: return 'Google Drive didn’t answer as expected' + (e && e.message && e.message !== c ? ': ' + e.message : '.');
   }
 }
 
-window.pupGoogle = { call, file, status, prepare, connect, disconnect, explain };
+// ---------------------------------------------------------------- video uploads (staff)
+// Sends a Blob to the course Drive: the server opens a resumable upload and
+// the bytes go straight from this page to Google, in 8 MiB pieces.
+const PIECE = 8 * 1024 * 1024;
+async function sendTo(url, blob, onBytes) {
+  let at = 0, tries = 0;
+  for (;;) {
+    const end = Math.min(at + PIECE, blob.size);
+    let r;
+    try {
+      r = await fetch(url, { method: 'PUT', headers: { 'content-range': `bytes ${at}-${end - 1}/${blob.size}` }, body: blob.slice(at, end) });
+    } catch (e) {
+      if (++tries > 4) throw fail('offline', 'The upload to Google Drive was cut off.');
+      await new Promise(ok => setTimeout(ok, 1500 * tries));
+      // ask Google how much it has, then carry on from there
+      const q = await fetch(url, { method: 'PUT', headers: { 'content-range': `bytes */${blob.size}` } }).catch(() => null);
+      if (q && (q.status === 200 || q.status === 201)) return q.json();
+      const got = q && q.headers.get('range');
+      at = got ? +got.split('-')[1] + 1 : 0;
+      continue;
+    }
+    if (r.status === 200 || r.status === 201) { onBytes && onBytes(blob.size); return r.json(); }
+    if (r.status === 308) {
+      const got = r.headers.get('range');
+      at = got ? +got.split('-')[1] + 1 : 0;
+      tries = 0;
+      onBytes && onBytes(at);
+      continue;
+    }
+    const t = await r.text().catch(() => '');
+    throw fail('google_error', 'Google Drive refused the upload (HTTP ' + r.status + ')' + (t ? ': ' + t.slice(0, 160) : ''));
+  }
+}
+async function uploadOne(blob, name, kind, onBytes) {
+  const j = await call('video_upload', { kind, name, size: blob.size, mime: blob.type || 'video/mp4' });
+  const f = await sendTo(j.upload_url, blob, onBytes);
+  if (!f || !f.id) throw fail('google_error', 'Google Drive didn’t say where it saved the file.');
+  return f.id;
+}
+// A video file: saved whole (Videos/Originals, named after the title) and
+// cut into parts under 7 MB for playback, named "<key>.partNNofMM" like the
+// course's first videos. onProgress(fraction, words).
+const PART = 7000000;
+async function uploadVideo(file, { title, key }, onProgress) {
+  const ext = (/\.([a-z0-9]{2,4})$/i.exec(file.name || '') || [, 'mp4'])[1].toLowerCase();
+  const clean = String(title || file.name || 'Video').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  const total = file.size * 2;
+  let done = 0;
+  const tell = (base, words) => n => onProgress && onProgress(Math.min(1, (base + n) / total), words);
+  const drive_file = await uploadOne(file, clean + '.' + ext, 'full', tell(0, 'Saving the video in the course Drive'));
+  done = file.size;
+  const n = Math.max(1, Math.ceil(file.size / PART)), parts = [];
+  for (let i = 0; i < n; i++) {
+    const piece = new Blob([file.slice(i * PART, Math.min(file.size, (i + 1) * PART))], { type: file.type || 'video/mp4' });
+    const nm = `${key}.part${String(i + 1).padStart(2, '0')}of${String(n).padStart(2, '0')}`;
+    parts.push(await uploadOne(piece, nm, 'part', tell(done, `Saving playback part ${i + 1} of ${n}`)));
+    done += piece.size;
+  }
+  onProgress && onProgress(1, 'Saved');
+  return { drive_file, parts };
+}
+
+window.pupGoogle = { call, file, status, prepare, connect, disconnect, explain, uploadVideo };
 })();
