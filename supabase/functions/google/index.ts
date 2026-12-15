@@ -30,9 +30,13 @@ const ORIGINS = new Set([
 export const SCOPES = [
   'openid', 'email',
   'https://www.googleapis.com/auth/drive.readonly',
+  // Lets the server add files it makes itself (Lab submissions) to the course folder.
+  'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/presentations',
 ].join(' ');
+const COLAB = 'application/vnd.google.colaboratory';
+const FOLDER = 'application/vnd.google-apps.folder';
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
@@ -148,6 +152,45 @@ async function mayOpen(c: Caller, id: string, docOk = false) {
   if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Fail('bad_id');
   if (!(await inCourseFolders(c, id))) throw new Fail('not_allowed', 403);
 }
+
+
+// ------------------------------------------------------------------ Lab submissions
+const q = (v: string) => "'" + v.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
+async function folderIn(course: string, parent: string, name: string): Promise<string> {
+  const found = await gj(course, `${DRIVE}?supportsAllDrives=true&includeItemsFromAllDrives=true&fields=files(id)&q=` +
+    encodeURIComponent(`${q(parent)} in parents and name = ${q(name)} and mimeType = '${FOLDER}' and trashed = false`));
+  if (found.files?.length) return found.files[0].id;
+  const made = await gj(course, `${DRIVE}?supportsAllDrives=true&fields=id`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name, mimeType: FOLDER, parents: [parent] }),
+  });
+  return made.id;
+}
+async function putNotebook(course: string, existing: string | null, meta: { name: string; parents: string[] }, body: string): Promise<string> {
+  if (existing) {
+    try {
+      const r = await gj(course, `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existing)}?uploadType=media&supportsAllDrives=true&fields=id`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body,
+      });
+      // keep the name up to date (a renamed participant or Lab)
+      await g(course, `${DRIVE}${encodeURIComponent(existing)}?supportsAllDrives=true`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: meta.name }),
+      }).catch(() => {});
+      return r.id;
+    } catch (e) {
+      if (!(e instanceof Fail && (e.code === 'not_found' || e.code === 'google_forbidden'))) throw e;
+    }
+  }
+  const boundary = 'lab' + crypto.randomUUID();
+  const multipart = `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n` +
+    JSON.stringify({ ...meta, mimeType: COLAB }) +
+    `\r\n--${boundary}\r\ncontent-type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
+  const r = await gj(course, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id', {
+    method: 'POST', headers: { 'content-type': `multipart/related; boundary=${boundary}` }, body: multipart,
+  });
+  return r.id;
+}
+const safeName = (v: unknown, max = 80) => String(v ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // ------------------------------------------------------------------ actions
 async function handle(req: Request, c: Caller, b: Record<string, any>): Promise<Response> {
@@ -267,6 +310,34 @@ async function handle(req: Request, c: Caller, b: Record<string, any>): Promise<
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ requests: b.requests ?? [] }),
       }));
+    }
+    case 'lab_submit': {
+      // Any approved member: copy their finished Lab notebook into the course
+      // Drive's Submissions folder and record it for grading.
+      const module = String(b.module ?? ''), week = String(b.week ?? '');
+      if (!/^[a-z][a-z0-9]*-[A-Za-z0-9_-]{1,40}$/.test(module) || !/^[A-Za-z0-9_-]{1,40}$/.test(week)) throw new Fail('bad_request');
+      const nb = b.notebook;
+      if (!nb || typeof nb !== 'object' || !Array.isArray(nb.cells)) throw new Fail('bad_notebook');
+      const body = JSON.stringify(nb);
+      if (body.length > 8_000_000) throw new Fail('too_big', 413, 'The notebook is over 8 MB. Clear large outputs (Edit, Clear all outputs) and submit again.');
+      if (!c.folders.length) throw new Fail('no_drive_folder', 409);
+      const db = admin();
+      const { data: prof } = await db.from('profiles').select('display_name').eq('id', c.uid).maybeSingle();
+      const { data: u } = await db.auth.admin.getUserById(c.uid).catch(() => ({ data: null as any }));
+      const who = safeName(prof?.display_name) || safeName(u?.user?.email) || 'Participant';
+      const title = safeName(b.title) || 'Lab';
+      const { data: old } = await db.from('lab_submissions').select('drive_file_id')
+        .eq('course_id', c.course).eq('module_id', module).eq('user_id', c.uid).maybeSingle();
+      const subs = await folderIn(c.course, c.folders[0], 'Submissions');
+      const labFolder = await folderIn(c.course, subs, title);
+      const fileId = await putNotebook(c.course, old?.drive_file_id ?? null, { name: `${title} – ${who}.ipynb`, parents: [labFolder] }, body);
+      const row = {
+        course_id: c.course, module_id: module, user_id: c.uid, week_key: week, lab_title: title, user_name: who,
+        notebook: nb, drive_file_id: fileId, submitted_at: new Date().toISOString(), status: 'submitted',
+      };
+      const { error } = await db.from('lab_submissions').upsert(row, { onConflict: 'course_id,module_id,user_id' });
+      if (error) throw new Fail('db_error', 500, error.message);
+      return json(req, { drive_file_id: fileId, submitted_at: row.submitted_at, status: 'submitted', name: `${title} – ${who}.ipynb` });
     }
     default:
       throw new Fail('unknown_action');

@@ -459,6 +459,30 @@ select count(*) >= 2 as service_role_reads_course_settings from public.course_se
 reset role;
 set role authenticated;
 
+------------------------------------------------------------------ lab submissions
+reset role;
+select id as lab_course from public.courses where slug = 'political-economy-101' \gset
+set role service_role;
+insert into public.lab_submissions (course_id, module_id, user_id, week_key, lab_title, user_name, notebook)
+values (:'lab_course', 'lab-seed', '00000000-0000-0000-0000-0000000000a1', 's13', 'Lab', 'Ana', '{"cells":[]}');
+\echo '  ok: the server (service role) records a Lab submission'
+reset role;
+set role authenticated;
+select t.as_user(:A);
+select t.ok(t.n('select * from public.lab_submissions') = 1, 'Ana sees her own Lab submission');
+select t.ok(t.changed($$update public.lab_submissions set points = 10$$) = 0, 'Ana cannot grade her own Lab');
+select t.fails($$insert into public.lab_submissions (course_id, module_id, user_id, week_key, notebook)
+  values ((select id from public.courses where slug='political-economy-101'), 'lab-x', '00000000-0000-0000-0000-0000000000a1', 's13', '{}')$$,
+  'participants cannot write Lab submissions directly (only the server can)');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.lab_submissions') = 0, 'Ben cannot see Ana''s Lab submission');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.lab_submissions') = 0, 'a lead of another course cannot see it');
+select t.as_user(:F);
+select t.ok(t.n('select * from public.lab_submissions') = 1, 'facilitator sees Ana''s Lab submission');
+select t.ok(t.changed($$update public.lab_submissions set points = 8, max_points = 10, graded_by = 'JM', status = 'returned', notebook = '{"cells":["forged"]}'$$) = 1, 'facilitator grades the Lab');
+select t.ok(t.n($$select * from public.lab_submissions where points = 8 and notebook = '{"cells":[]}'::jsonb$$) = 1, 'grading cannot change the submitted notebook');
+
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);
 select t.fails('select * from public.drive_grants', 'even the lead cannot read Drive grants (server only)');
