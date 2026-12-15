@@ -1,6 +1,6 @@
 // Lab: a week module holding a Jupyter notebook (a Colab in the course Drive).
 //
-// - "The Lab": the course's notebook, read-only, drawn as HTML in the site's style.
+// - "Lab": the course's notebook, read-only, drawn as HTML in the site's style.
 // - "My copy": each person's own copy, edited and run live in the browser
 //   (Python via Pyodide in a Web Worker). It is kept in their saved course
 //   work (user_state key "pup-lab-<module id>") and, once they allow it, as a
@@ -9,6 +9,9 @@
 // - Submit: the server function copies the notebook into the course Drive's
 //   "Submissions/<Lab title>" folder and records it in lab_submissions, which
 //   staff grade from the Grading tab.
+// - "Solution" (staff only): a worked notebook kept in a "Staff Only" Drive
+//   folder. Its file id is staff data (staff_content key "pup-proto-labsol"),
+//   and the server function won't give participants anything in a Staff Only folder.
 (() => {
 'use strict';
 const CDN = Object.assign({
@@ -240,8 +243,8 @@ function styles() {
 
 // ---------------------------------------------------------------- the course's notebook
 const REF = new Map();   // file id -> Promise<notebook>
-function reference(mod) {
-  const id = mod.file;
+const reference = mod => notebookAt(mod.file);
+function notebookAt(id) {
   if (!id) return Promise.reject(Object.assign(new Error('No notebook linked yet.'), { code: 'no_file' }));
   if (!REF.has(id)) {
     const p = (async () => {
@@ -256,6 +259,19 @@ function reference(mod) {
   return REF.get(id);
 }
 const driveErr = e => (gapi() && e && e.code && gapi().explain(e)) || (e && e.message) || String(e);
+
+// ---------------------------------------------------------------- staff: solutions
+const SOLKEY = 'pup-proto-labsol';
+// The sample Lab's worked solution (in the PE101 folder's "Staff Only" folder).
+const SEED_SOL = { 'lab-seed': { file: '1pQUqNmannnp4eHGATcLs8SZ0moHrqm15', name: 'Sample Lab – Descriptive Statistics – Solution.ipynb' } };
+const sols = () => { try { return JSON.parse(localStorage.getItem(SOLKEY) || '{}') || {}; } catch { return {}; } };
+function solOf(mod) {
+  const all = sols();
+  if (Object.prototype.hasOwnProperty.call(all, mod.id)) return all[mod.id] || null;
+  const c = cloud(), slug = c && c.course && c.course.slug;
+  return (!slug || slug === 'political-economy-101') ? SEED_SOL[mod.id] || null : null;
+}
+function setSol(mod, v) { const all = sols(); all[mod.id] = v; localStorage.setItem(SOLKEY, JSON.stringify(all)); }
 
 // ---------------------------------------------------------------- each person's copy
 const keyOf = mod => 'pup-lab-' + mod.id;
@@ -533,17 +549,19 @@ const UI = new Map();   // module id -> { tab }
 function render(mod, el, api) {
   styles();
   const ui = UI.get(mod.id) || { tab: mine(mod) ? 'mine' : 'lab' };
+  if (ui.tab === 'sol' && !api.staff) ui.tab = 'lab';
   UI.set(mod.id, ui);
   const title = mod.title || 'Lab';
   const rec = mine(mod);
   el.innerHTML = `<div class="lab-top"><div><h2 style="margin:0">${esc(title)}</h2>${mod.about ? `<p class="muted" style="margin:4px 0 0">${esc(mod.about)}</p>` : ''}</div>
-    <div class="seg" role="tablist"><button role="tab" aria-pressed="${ui.tab === 'lab'}" data-lt="lab">The Lab</button><button role="tab" aria-pressed="${ui.tab === 'mine'}" data-lt="mine">My copy</button>${api.staff ? `<button data-lt="subs">Submissions</button>` : ''}</div></div>
+    <div class="seg" role="tablist"><button role="tab" aria-pressed="${ui.tab === 'lab'}" data-lt="lab">Lab</button><button role="tab" aria-pressed="${ui.tab === 'mine'}" data-lt="mine">My copy</button>${api.staff ? `<button role="tab" aria-pressed="${ui.tab === 'sol'}" data-lt="sol">Solution</button><button data-lt="subs">Submissions</button>` : ''}</div></div>
     <div id="labBody"></div>`;
   $$('[data-lt]', el).forEach(b => b.onclick = () => { if (b.dataset.lt === 'subs') { location.hash = 'grading'; return; } ui.tab = b.dataset.lt; render(mod, el, api); });
   MyDrive.prepare();
   libs().catch(() => {});
   const body = $('#labBody', el);
   if (ui.tab === 'lab') return showLab(mod, body, api, rec);
+  if (ui.tab === 'sol') return showSolution(mod, body, api);
   return showMine(mod, body, api, rec);
 }
 
@@ -575,6 +593,26 @@ async function showLab(mod, body, api, rec) {
   }
 }
 
+async function showSolution(mod, body, api) {
+  const sol = solOf(mod);
+  if (!sol) {
+    body.innerHTML = `<div class="qbox"><h3>No solution yet</h3><p>Put the worked notebook in a Drive folder named <b>Staff Only</b> inside the course folder, then link it here. Only facilitators and the Course Lead see this tab, and the site won’t open anything in a Staff Only folder for participants.</p><div class="row"><button class="pri" id="labSet">Link the solution</button></div></div>`;
+    $('#labSet', body).onclick = () => settingsDialog(mod, api);
+    return;
+  }
+  body.innerHTML = '<p class="muted">Loading the solution…</p>';
+  try {
+    const [nb] = await Promise.all([notebookAt(sol.file), libs().catch(() => {})]);
+    body.innerHTML = `<div class="lab-note"><b>Staff only.</b> Participants don’t see this tab, and the file is in a Staff Only Drive folder that the site won’t open for them.${sol.name ? ` File: ${esc(sol.name)}.` : ''}</div>
+      <div class="row" style="margin-bottom:12px"><button id="labSolColab">Open in Colab</button><button id="labSet">Change the solution</button></div>${nbView(nb)}`;
+    maths(body);
+    $('#labSolColab', body).onclick = () => window.open('https://colab.research.google.com/drive/' + encodeURIComponent(sol.file), '_blank', 'noopener');
+  } catch (e) {
+    body.innerHTML = `<div class="qbox"><h3>The solution couldn’t be opened</h3><p>${esc(driveErr(e))}</p><div class="row"><button id="labSet">Change the solution</button></div></div>`;
+  }
+  const st = $('#labSet', body); if (st) st.onclick = () => settingsDialog(mod, api);
+}
+
 function makeCopy(mod, api, nb, focus) {
   const rec = { nb: clone(nb), from: mod.file, made: Date.now(), drive: null };
   keep(mod, rec, true);
@@ -602,7 +640,7 @@ const driveName = (mod, api) => `${mod.title || 'Lab'} – ${(cloud() && cloud()
 // ---------------------------------------------------------------- my copy (editor)
 async function showMine(mod, body, api, rec) {
   if (!rec) {
-    body.innerHTML = `<div class="qbox"><h3>You don’t have a copy yet</h3><p>Open <b>The Lab</b> and choose <b>Make my copy</b>. Your copy runs in your browser and is kept in your Google Drive as a Colab notebook.</p><div class="row"><button class="pri" id="labToLab">Open the Lab</button></div></div>`;
+    body.innerHTML = `<div class="qbox"><h3>You don’t have a copy yet</h3><p>Open <b>Lab</b> and choose <b>Make my copy</b>. Your copy runs in your browser and is kept in your Google Drive as a Colab notebook.</p><div class="row"><button class="pri" id="labToLab">Open the Lab</button></div></div>`;
     $('#labToLab', body).onclick = () => { UI.get(mod.id).tab = 'lab'; api.render(); };
     return;
   }
@@ -842,6 +880,7 @@ const driveId = v => { const s = String(v || '').trim(); const m = s.match(/\/(?
 function settingsForm(mod) {
   return `<label style="display:block;margin-bottom:10px">Colab notebook in the course Drive (link or ID)<input name="file" style="width:100%" value="${esc(mod.file ? 'https://colab.research.google.com/drive/' + mod.file : '')}" placeholder="https://colab.research.google.com/drive/…"></label>
   <label style="display:block;margin-bottom:10px">One line about this Lab (shown on the week’s Overview)<input name="about" style="width:100%" value="${esc(mod.about || '')}"></label>
+  <label style="display:block;margin-bottom:10px">Solution notebook, staff only (link or ID; optional)<input name="sol" style="width:100%" value="${esc((solOf(mod) || {}).file ? 'https://colab.research.google.com/drive/' + solOf(mod).file : '')}" placeholder="In a Drive folder named “Staff Only”"></label>
   <label style="display:block">Points for grading <input name="points" type="number" min="0" step="0.5" style="width:7em" value="${esc(mod.points ?? 10)}"></label>
   <p class="muted">The notebook must be inside the course’s Drive folders. In Colab, use File → Locate in Drive to find it, or copy the link from the address bar.</p>`;
 }
@@ -856,6 +895,20 @@ async function readSettings(mod, form) {
     mod.fileName = m.name;
     REF.delete(id);
   }
+  // The solution's id is staff data: it's kept apart from the module (which participants can read).
+  const sraw = form.sol ? form.sol.value.trim() : '', sid = driveId(sraw), cur = solOf(mod);
+  if (sraw && !sid) throw new Error('The solution link doesn’t look like a Drive or Colab link.');
+  if (sid && sid === id) throw new Error('The solution must be a different file from the Lab notebook.');
+  let solNext = sid ? cur && cur.file === sid ? cur : { file: sid } : null;
+  if (sid && (!cur || cur.file !== sid) && gapi()) {
+    let m;
+    try { m = await gapi().call('meta', { id: sid }); } catch (e) { throw new Error('Solution: ' + driveErr(e)); }
+    if (m.mimeType !== COLAB && !/\.ipynb$/i.test(m.name || '')) throw new Error(`Solution: “${m.name}” isn’t a Colab or .ipynb notebook.`);
+    if (m.staffOnly === false) throw new Error(`Move “${m.name}” into a Drive folder named “Staff Only” first, so participants can’t open it.`);
+    solNext = { file: sid, name: m.name };
+    REF.delete(sid);
+  }
+  if (form.sol && (solNext ? JSON.stringify(solNext) : null) !== (cur ? JSON.stringify(cur) : null)) setSol(mod, solNext);
   mod.file = id || undefined;
   mod.about = form.about.value.trim() || undefined;
   const p = parseFloat(form.points.value);
