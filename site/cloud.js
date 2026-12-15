@@ -27,6 +27,8 @@ const SITE_NAME = "People's University Courses";
 const urlCourse = () => (new URLSearchParams(location.search).get('course') || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
 const courseUrl = slug => location.origin + location.pathname + (slug ? '?course=' + encodeURIComponent(slug) : '');
 // Week module types, loaded before app.js. Keep modules.js first; add one line per type.
+// Changes with each release so browsers fetch the new scripts instead of old cached copies.
+const BUILD = '?v=' + (document.currentScript && new URL(document.currentScript.src).searchParams.get('v') || '1');
 const MODULE_SCRIPTS = [
   'modules.js',
   'lab.js',
@@ -899,8 +901,8 @@ async function start() {
   installStorageBridge();
   $('#cloudScreen')?.remove();
   // Week module types (modules.js is the registry; each type registers itself).
-  for (const f of MODULE_SCRIPTS) await loadScript(f);
-  await loadScript('app.js');
+  for (const f of MODULE_SCRIPTS) await loadScript(f + BUILD);
+  await loadScript('app.js' + BUILD);
   accountBar(user.email);
 }
 
