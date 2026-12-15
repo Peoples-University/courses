@@ -304,7 +304,7 @@ function outline(){const show=SD.map((d,i)=>({d,i})).filter(({i})=>FAC()||G.sess
  document.querySelectorAll('[data-olgo]').forEach(b=>b.onclick=()=>{const i=+b.dataset.olgo;if(i!==CUR)loadSession(i);location.hash='overview';scrollTo(0,0);});}
 
 function view(){const h=location.hash.slice(1);if(/^wiki(\/|$)/.test(h))return'wiki';return[...VIEWS.map(x=>x[0]),'grading','syllabus','class-list','evaluations','approvals','outline','layers'].includes(h)?h:/^m\/[\w-]+$/.test(h)&&modById(h.slice(2))?h:'overview';}
-function render(){if(view()!=='quiz'){clearInterval(qtick);qWatch(false);}tabs();strip();day();figs();if(view()!=='wiki')WDRAFT=null;if(isGen())genHeader();else if(GENW){GENW=false;header(CUR);}const v=view();stopTTS();
+function render(){{const v0=view(),fm=v0.startsWith('m/')&&modById(v0.slice(2)),ft=fm&&(MREG().get(fm.type)||{}).theme||null;if(ft!==THF.route){THF.route=ft;theme();}}if(view()!=='quiz'){clearInterval(qtick);qWatch(false);}tabs();strip();day();figs();if(view()!=='wiki')WDRAFT=null;if(isGen())genHeader();else if(GENW){GENW=false;header(CUR);}const v=view();stopTTS();
  const c=compOf(v);
  if(!FAC()&&G.sess[CUR]!=='open'&&!isGen()){$('#main').innerHTML=`<div class="qbox"><h2>This session is not open</h2><p>Your facilitator has not opened Session ${CUR+1} yet.</p></div>`;return;}
  if(v!=='overview'&&!['grading','syllabus','class-list','evaluations','approvals','outline','wiki','layers'].includes(v)&&!FAC()&&(S.states[c]||'open')!=='open'){$('#main').innerHTML=`<div class="qbox"><h2>This part is locked</h2><p>Your facilitator will open it ${S.unlock[c]?'on '+esc(S.unlock[c].replace('T',' at ')):'during the session'}.</p></div>`;return;}
@@ -349,7 +349,7 @@ function modBind(){const L=()=>modsOf().map(x=>({...x}));
 function modSettings(m){const T=MREG().get(m.type);if(!T||!T.settings)return;const api=modApi(m);
  modal(`<h2>${esc(mName(m))} settings</h2><form id="msetf">${T.settings(m,api)}</form><div class="row" style="margin-top:12px"><button class="pri" id="msetok">Save</button><button data-x>Cancel</button><span class="muted" id="msetmsg" aria-live="polite"></span></div>`);
  $('#msetok').onclick=async()=>{const x={...m};try{await (T.readSettings&&T.readSettings(x,$('#msetf'),api));}catch(e){$('#msetmsg').textContent=e.message||String(e);return;}api.saveMod(x);closeM();render();};}
-window.pupApp={tabs:()=>tabs(),get G(){return G},get S(){return S},get CUR(){return CUR},get SD(){return SD},saveG:()=>saveG(),save:()=>save(),render:()=>render(),FAC:()=>FAC(),LEAD:()=>LEAD(),ME:()=>ME(),modsOf,modById,mName,esc,modal:h=>modal(h),closeM:()=>closeM(),itag:t=>itag(t),when:t=>when(t)};
+window.pupApp={forceTheme:t=>{THF.over=t||null;theme();},tabs:()=>tabs(),get G(){return G},get S(){return S},get CUR(){return CUR},get SD(){return SD},saveG:()=>saveG(),save:()=>save(),render:()=>render(),FAC:()=>FAC(),LEAD:()=>LEAD(),ME:()=>ME(),modsOf,modById,mName,esc,modal:h=>modal(h),closeM:()=>closeM(),itag:t=>itag(t),when:t=>when(t)};
 
 function setRole(r){S.role=r;try{sessionStorage.setItem('pup-role',r)}catch(e){}[['asP','p'],['asI','i'],['asL','l']].forEach(([id,k])=>$('#'+id).setAttribute('aria-pressed',String(k===r)));render();}
 $('#asP').onclick=()=>setRole('p');$('#asI').onclick=()=>setRole('i');$('#asL').onclick=()=>setRole('l')
@@ -2696,8 +2696,11 @@ $('#modal').onclick=e=>{if(e.target.id==='modal')closeM();};
 addEventListener('keydown',e=>{if(e.key==='Escape')closeM();});
 
 const RT=document.documentElement;
-function theme(t){if(t){RT.setAttribute('data-mode',t);try{localStorage.setItem('pup-theme',t)}catch(e){}}
- const cur=RT.getAttribute('data-mode')||'light';
+// A module type can hold the page in one theme while it is open (def.theme, e.g. Lab = dark); the person's own choice comes back after.
+let THF={route:null,over:null};const thForced=()=>THF.over||THF.route;
+function theme(t){if(t&&!thForced()){RT.setAttribute('data-mode',t);try{localStorage.setItem('pup-theme',t)}catch(e){}}
+ const cur=thForced()||RT.getAttribute('data-mode')||'light';
+ ['thL','thD','thP'].forEach(id=>{const b=$('#'+id);if(!b)return;b.disabled=!!thForced();b.title=thForced()?'This page is always shown in dark mode':'';});
  RT.classList.toggle('isdark',cur==='dark');RT.classList.toggle('ispup',cur==='pup');RT.style.setProperty('color-scheme',cur==='dark'?'dark':'light','important');
  $('#thL').setAttribute('aria-pressed',String(cur==='light'));$('#thD').setAttribute('aria-pressed',String(cur==='dark'));$('#thP').setAttribute('aria-pressed',String(cur==='pup'));}
 $('#thL').onclick=()=>theme('light');$('#thD').onclick=()=>theme('dark');$('#thP').onclick=()=>theme('pup');

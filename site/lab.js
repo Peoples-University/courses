@@ -156,10 +156,8 @@ function styles() {
 .lab-cell{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:4px 0;border-radius:8px;position:relative}
 .lab-gut{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:var(--mute);text-align:right;padding-top:12px}
 .lab-nb{
-  /* Code colours from the course slide themes: light = "Get To Know Me", dark = "Programming Language Workshop for Beginners by Slidesgo" */
-  --lc-bg:#ffffff;--lc-line:#e7e7e7;--lc-edge:#cccccc;--lc-text:#4f4f4f;--lc-ink:#000000;--lc-mute:#9e9e9e;--lc-out:#f4f2f2;
-  --lc-red:#ff6b4d;--lc-orange:#ff8c00;--lc-yellow:#ffc600;--lc-green:#28c840;--lc-blue:#119bfe;--lc-purple:#df57bc;--lc-pink:#e2afde;--lc-errbg:#ff6b4d1f}
-:root.isdark .lab-nb{--lc-bg:#16191f;--lc-line:#2e323b;--lc-edge:#707070;--lc-text:#e7e7e7;--lc-ink:#ffffff;--lc-mute:#707070;--lc-out:#1f232b;
+  /* Code colours from the course's dark slide theme ("Programming Language Workshop for Beginners by Slidesgo"). Lab pages are always dark. */
+  --lc-bg:#16191f;--lc-line:#2e323b;--lc-edge:#707070;--lc-text:#e7e7e7;--lc-ink:#ffffff;--lc-mute:#707070;--lc-out:#1f232b;
   --lc-red:#ff5858;--lc-orange:#fcc642;--lc-yellow:#fcc642;--lc-green:#a5cf27;--lc-blue:#72d9f0;--lc-purple:#dba0db;--lc-pink:#dba0db;--lc-errbg:#ff585826}
 .lab-src,.lab-ed,.lab-hl{margin:0;font:14px/1.55 "IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;background:var(--lc-bg);color:var(--lc-text);border:1px solid var(--lc-line);border-left:4px solid var(--lc-blue);border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
 .lab-edw{position:relative}
@@ -831,7 +829,8 @@ function viewer(title, nb, extra) {
   const ov = document.createElement('div'); ov.className = 'lab-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', title);
   ov.innerHTML = `<div class="lab-ovh"><h2 style="margin:0">${esc(title)}</h2><div class="row">${extra || ''}<button class="pri" id="labOvX">Close</button></div></div>${nbView(nb)}`;
   document.body.appendChild(ov); maths(ov);
-  const close = () => { ov.remove(); removeEventListener('keydown', k); };
+  if (app() && app().forceTheme) app().forceTheme('dark');
+  const close = () => { ov.remove(); removeEventListener('keydown', k); if (app() && app().forceTheme) app().forceTheme(null); };
   const k = e => { if (e.key === 'Escape') close(); };
   addEventListener('keydown', k);
   $('#labOvX', ov).onclick = close; $('#labOvX', ov).focus();
@@ -890,6 +889,7 @@ async function grading(el, api) {
 // ---------------------------------------------------------------- register
 window.pupModules.register('lab', {
   name: 'Lab',
+  theme: 'dark',   // Lab pages are always dark; the theme buttons come back on other pages
   about: 'A Jupyter notebook from the course Drive (a Colab). Participants read it, run and edit their own copy in the browser, keep it in their Google Drive and submit it for grading.',
   // The sample Lab (a copy of a descriptive-statistics problem set) in the course Drive folder.
   seed: { courses: ['political-economy-101'], week: 'last', with: { file: '16k2mps48XdXxfNB7MOOytW30QWMM2kJM', points: 10 } },
