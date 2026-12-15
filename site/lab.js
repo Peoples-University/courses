@@ -173,6 +173,20 @@ function styles() {
 .lab-md pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto}.lab-md pre code{border:0;padding:0}
 .lab-md table,.lab-out table{border-collapse:collapse;font-size:14px;margin:6px 0}.lab-md th,.lab-md td,.lab-out th,.lab-out td{border:1px solid var(--line);padding:4px 8px;text-align:right}
 .lab-md blockquote{margin:.5em 0;padding-left:12px;border-left:3px solid var(--line);color:var(--mute)}
+.lab-md{color:var(--lc-text)}
+.lab-md h1{color:var(--lc-yellow);border-bottom:2px solid var(--lc-line);padding-bottom:6px}
+.lab-md h2{color:var(--lc-blue)}.lab-md h3{color:var(--lc-green)}.lab-md h4,.lab-md h5,.lab-md h6{color:var(--lc-purple)}
+.lab-md strong,.lab-md b{color:var(--lc-ink)}.lab-md em,.lab-md i{color:var(--lc-purple)}
+.lab-md a{color:var(--lc-blue)}
+.lab-md ul li::marker{color:var(--lc-red)}.lab-md ol li::marker{color:var(--lc-yellow);font-weight:600}
+.lab-md code{color:var(--lc-green);background:var(--lc-bg);border-color:var(--lc-line)}
+.lab-md pre{background:var(--lc-bg);border-color:var(--lc-line);border-left:4px solid var(--lc-blue)}.lab-md pre code{color:var(--lc-text)}
+.lab-md blockquote{border-left-color:var(--lc-purple);color:var(--lc-text);background:color-mix(in srgb,var(--lc-purple) 8%,transparent);padding:6px 12px}
+.lab-md th{background:var(--lc-line);color:var(--lc-yellow)}.lab-md td,.lab-md th{border-color:var(--lc-line)}
+.lab-md th,.lab-md td{text-align:left}
+.lab-md hr{border:0;border-top:2px dashed var(--lc-line)}
+.lab-md .katex{color:var(--lc-blue)}
+.lab-md.empty{color:var(--lc-mute)}
 .lab-outs{display:flex;flex-direction:column;gap:2px;margin-top:4px}
 .lab-out{margin:0;font:13.5px/1.5 "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 12px;max-height:480px;overflow:auto;background:var(--lc-out);color:var(--lc-text);border-radius:6px;border-left:4px solid var(--lc-line)}
 .lab-out.err{background:var(--lc-errbg);border-left-color:var(--lc-red)}
