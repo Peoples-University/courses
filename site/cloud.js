@@ -53,14 +53,16 @@ const BASE = new Map();           // last saved shared value, to skip unchanged 
 const SHARED_KEYS = new Set(['pup-proto-global', 'pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock',
   'pup-proto-layers', 'pup-proto-layerreqs']);
 const STAFF_KEYS = new Set(['pup-proto-people']);
+// Lab solutions: { <module id>: { file, name } }, staff only (the file ids too).
+const LABSOL = 'pup-proto-labsol';
 const PERSONAL_KEYS = new Set(['pup-moved-anns', 'pup-theme', 'pup-tts-voice']);
 const isWeekKey = k => k === 'pup-s3-proto-v1' ||
-  (k.startsWith('pup-proto-') && !SHARED_KEYS.has(k) && !STAFF_KEYS.has(k));
+  (k.startsWith('pup-proto-') && !SHARED_KEYS.has(k) && !STAFF_KEYS.has(k) && k !== LABSOL);
 const isTextKey = k => k.startsWith('pup-text-');
 // Each person's copy of a Lab notebook (site/lab.js): their own work, saved in user_state.
 const isLabKey = k => k.startsWith('pup-lab-');
 const managed = k => typeof k === 'string' &&
-  (SHARED_KEYS.has(k) || STAFF_KEYS.has(k) || PERSONAL_KEYS.has(k) || isWeekKey(k) || isTextKey(k) || isLabKey(k));
+  (SHARED_KEYS.has(k) || STAFF_KEYS.has(k) || k === LABSOL || PERSONAL_KEYS.has(k) || isWeekKey(k) || isTextKey(k) || isLabKey(k));
 
 const isStaff = () => me && (me.role === 'facilitator' || me.role === 'lead');
 const isLead = () => me && me.role === 'lead';
@@ -227,6 +229,7 @@ async function loadAll(uid) {
   Object.assign(people, peopleFromMembers());
   if (isStaff()) people.roster = await loadClassList(people.roster);
   STORE.set('pup-proto-people', JSON.stringify(people));
+  if (T[LABSOL]) STORE.set(LABSOL, JSON.stringify(T[LABSOL]));
 
   // Weeks: personal work merged with the shared course settings for that week.
   const weekKeys = new Set([
@@ -369,6 +372,8 @@ async function save(k) {
     if (isLead()) await saveShared(k, val);
   } else if (SHARED_KEYS.has(k)) {
     if (isStaff()) await saveShared(k, val);
+  } else if (k === LABSOL) {
+    if (isStaff()) await upsert('staff_content', { course_id: course.id, key: k, data: val }, 'course_id,key');
   } else if (STAFF_KEYS.has(k)) {
     if (isStaff()) {
       const { inst, lead, roster, ...rest } = val;

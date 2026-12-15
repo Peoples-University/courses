@@ -148,6 +148,14 @@ Submissions are recorded in `public.lab_submissions` (participants read their
 own; staff read all and change only the grade, status and comments) and appear
 on the **Grading** tab.
 
+**Solutions.** A Lab can have a worked solution that only staff see (the
+Lab's **Solution** tab). Keep it in a Drive folder named **Staff Only** inside
+the course folder (the Political Economy 101 folder has one), then paste its
+link in the Lab's settings. The server function refuses to give participants
+any file inside a folder whose name starts with "Staff Only", and the
+solution's file ID is kept in staff-only data (`staff_content`), not in the
+module that participants can read.
+
 ## Natural reading voices made ahead
 
 Each reading has two natural (Kokoro-82M) voices whose audio is made once, so

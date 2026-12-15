@@ -147,6 +147,21 @@ async function inCourseFolders(c: Caller, id: string, depth = 0): Promise<boolea
   INSIDE.set(key, { ok, t: Date.now() });
   return ok;
 }
+// A folder named "Staff Only" (anywhere inside the course folders) holds what
+// participants must not open, such as Lab solutions: only staff get its files.
+const STAFF_ONLY = /^staff only\b/i;
+const STAFFONLY = new Map<string, { yes: boolean; t: number }>();
+async function inStaffOnly(c: Caller, id: string, depth = 0): Promise<boolean> {
+  if (c.folders.includes(id) || depth > 12) return false;
+  const key = c.course + ':' + id;
+  const hit = STAFFONLY.get(key);
+  if (hit && Date.now() - hit.t < 30 * 60_000) return hit.yes;
+  const m = await metaOf(c.course, id);
+  let yes = m.mimeType === FOLDER && STAFF_ONLY.test(m.name.trim());
+  if (!yes) for (const p of m.parents ?? []) if (await inStaffOnly(c, p, depth + 1)) { yes = true; break; }
+  STAFFONLY.set(key, { yes, t: Date.now() });
+  return yes;
+}
 async function mayOpen(c: Caller, id: string, docOk = false) {
   if (docOk && c.doc && id === c.doc) return;
   if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw new Fail('bad_id');
@@ -255,6 +270,8 @@ async function handle(req: Request, c: Caller, b: Record<string, any>): Promise<
       // Slides decks come back as .pptx (export: "pptx").
       const id = String(b.id ?? '');
       await mayOpen(c, id);
+      // Fail closed: if we can't tell whether it's in a Staff Only folder, refuse.
+      if (!isStaff(c) && await inStaffOnly(c, id).catch(() => true)) throw new Fail('not_allowed', 403);
       const m = await metaOf(c.course, id);
       let r: Response, type = m.mimeType, name = m.name;
       if (m.mimeType === 'application/vnd.google-apps.presentation') {
@@ -278,7 +295,7 @@ async function handle(req: Request, c: Caller, b: Record<string, any>): Promise<
       const id = String(b.id ?? '');
       await mayOpen(c, id);
       const m = await metaOf(c.course, id);
-      return json(req, { id: m.id, name: m.name, mimeType: m.mimeType });
+      return json(req, { id: m.id, name: m.name, mimeType: m.mimeType, staffOnly: await inStaffOnly(c, id) });
     }
     case 'doc_get': {
       need(c, 'staff');
