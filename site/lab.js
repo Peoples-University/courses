@@ -160,6 +160,7 @@ function styles() {
   --lc-bg:#16191f;--lc-line:#2e323b;--lc-edge:#707070;--lc-text:#e7e7e7;--lc-ink:#ffffff;--lc-mute:#707070;--lc-out:#1f232b;
   --lc-red:#ff5858;--lc-orange:#fcc642;--lc-yellow:#fcc642;--lc-green:#a5cf27;--lc-blue:#72d9f0;--lc-purple:#dba0db;--lc-pink:#dba0db;--lc-errbg:#ff585826}
 .lab-src,.lab-ed,.lab-hl{margin:0;font:14px/1.55 "IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;background:var(--lc-bg);color:var(--lc-text);border:1px solid var(--lc-line);border-left:4px solid var(--lc-blue);border-radius:8px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.lab-src,.lab-hl,.lab-md pre{max-height:none}
 .lab-edw{position:relative}
 .lab-hl{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .lab-ed{position:relative;cursor:text;width:100%;min-height:44px;resize:none;overflow:hidden;display:block;background:transparent;color:transparent;caret-color:var(--lc-ink)}
@@ -663,7 +664,10 @@ async function showMine(mod, body, api, rec) {
   const draw = focusIdx => {
     cellsEl.innerHTML = nb.cells.map((c, i) => cellEdit(c, i, nb.cells.length)).join('') + addRow(nb.cells.length);
     maths(cellsEl);
-    $$('textarea.lab-ed', cellsEl).forEach(autosize);
+    const fit = () => $$('textarea.lab-ed', cellsEl).forEach(autosize);
+    fit(); requestAnimationFrame(fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+    if (!cellsEl._ro && window.ResizeObserver) { let w0 = 0; cellsEl._ro = new ResizeObserver(es => { const w = Math.round(es[0].contentRect.width); if (w && w !== w0) { w0 = w; fit(); } }); cellsEl._ro.observe(cellsEl); }
     bindCells();
     if (focusIdx != null) { const w = cellsEl.children[focusIdx * 2 + 1]; const t = w && $('textarea', w); if (t) t.focus(); else if (w) { const e = $('[data-c="edit"]', w); if (e) e.click(); } }
   };
