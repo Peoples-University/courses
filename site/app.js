@@ -244,7 +244,8 @@ if(S.vid==null)S.vid=0;
  try{S.role=sessionStorage.getItem('pup-role')||'p'}catch(e){S.role='p'}if(!['p','i','l'].includes(S.role))S.role='p';
  for(const st of S.sets||[])if(st.owner==='Instructor')st.owner='Facilitator';if(S.states&&S.states.slides==null)S.states.slides='open';if(!S.v6){S.v6=1;(S.sshare||[]).forEach(x=>{if(x.aud==='all'){x.aud='people';x.to=['You'];}});}
  if(!S.v5){S.v5=1;S.snote=S.snote||{};S.sshare=S.sshare||[];}if(!S.v7){S.v7=1;const SS=new Set(['grp','priv','askS']),SA=new Set(['a0','a1','a2','a3','apriv1','aask1']);S.sets=(S.sets||[]).filter(x=>!SS.has(x.id));S.sets.forEach(x=>{if(x.id==='inst'&&x.name==='Standard reading')x.name='Facilitator notes';});S.anns=(S.anns||[]).filter(a=>!SS.has(a.set)&&!(SA.has(a.id)&&SD[CUR].base===2));S.subs=(S.subs||[]).filter(x=>!/\(sample\)/.test(x.who||''));S.trials=(S.trials||[]).filter(x=>!/sample/.test(x.when||''));S.sshare=(S.sshare||[]).filter(x=>!['ss1','ss2'].includes(x.id));S.qsubs=(S.qsubs||[]).filter(x=>!/\(sample\)/.test(x.who||''));if(!S.sets.some(x=>x.id===S.active))S.active='me';}
- for(const a of S.anns)if(a.s==null){const r=findQ(a.p,a.q);a.s=r[0];a.e=r[1];}}
+ for(const a of S.anns)if(a.s==null){const r=findQ(a.p,a.q);a.s=r[0];a.e=r[1];}
+ if(window.pupWeekLoaded)window.pupWeekLoaded(KEY,S);}
 const save=()=>{try{const c={...S};delete c.role;localStorage.setItem(KEY,JSON.stringify(c))}catch(e){}};
 function fill(){if(!S.tpls)S.tpls=TPL0.map(t=>({...t,vars:t.vars.map(v=>[...v])}));
  if(!S.prompts)S.prompts=SD[CUR].base!==2?SD[CUR].prompts.map(p=>({...p})):[{id:'p1',text:'What are some consequences of the commodification of labour-power? What would the world look like if it were not a commodity?'},{id:'p2',text:'What would society be like without surplus-value? What are the consequences of its existence?'}];
@@ -2512,7 +2513,7 @@ const saveW=()=>{try{localStorage.setItem(WKK,JSON.stringify(WIKI))}catch(e){}};
 addEventListener('storage',e=>{if(e.key===WKK){try{WIKI=JSON.parse(e.newValue)||WIKI}catch(x){}if(view()==='wiki')render();}});
 const wid=()=>'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 function meK(){return FAC()?ME():'participant';}
-function wBy(b){return !b?'':b==='participant'?(S.role==='p'?'You':'A participant'):itag(b);}
+function wBy(b){return !b?'':b==='participant'?(S.role==='p'?'You':'A participant'):String(b).startsWith('participant:')?'A participant':itag(b);}
 function wSlug(t){return String(t).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'term';}
 const wCur=t=>t.revs[t.revs.length-1];
 const wTitle=t=>wCur(t).title;
