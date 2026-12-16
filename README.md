@@ -24,6 +24,9 @@ enforced by the database's row-level security rules in
 - Facilitator annotation sets are visible to everyone in the course.
 - The Class List, Evaluations, Approvals and quiz answer keys are staff-only.
 - Practice answers, quiz attempts and grades are visible to their author and staff.
+- The Discussion board (General → Discussion) is open to everyone in the course.
+  People edit and remove their own posts; facilitators and the Course Lead can
+  also remove any post and pin topics, but not rewrite someone else's words.
 - New sign-ups wait for the Course Lead's approval unless they were invited.
 
 ## Testing the privacy rules
