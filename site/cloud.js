@@ -14,6 +14,8 @@
 //                   approved pages, staff approve and manage them
 //   week_submissions practice and quiz answers sent for grading; their author
 //                   and staff read them, staff add grades and comments
+//   shared_items    annotation sets (with questions for the facilitators) and
+//                   shared slide notes, readable by whoever they're shared with
 //
 // Privacy is enforced by the database's row-level security, not by this file.
 (() => {
@@ -210,19 +212,21 @@ async function signOut() {
 
 // ---------------------------------------------------------------- loading
 async function loadAll(uid) {
-  const [content, mine, staff, texts, wiki, subs] = await Promise.all([
+  const [content, mine, staff, texts, wiki, subs, shared] = await Promise.all([
     sb.from('course_content').select('key,data').eq('course_id', course.id),
     sb.from('user_state').select('key,data').eq('course_id', course.id).eq('user_id', uid),
     isStaff() ? sb.from('staff_content').select('key,data').eq('course_id', course.id) : { data: [] },
     sb.from('reading_texts').select('reading_key,body').eq('course_id', course.id),
     sb.from('wiki_pages').select(WIKI_COLS).eq('course_id', course.id),
     sb.from('week_submissions').select(SUB_COLS).eq('course_id', course.id),
+    sb.from('shared_items').select(SHARED_COLS).eq('course_id', course.id),
   ]);
-  for (const r of [content, mine, staff, texts, wiki, subs]) if (r.error) throw r.error;
+  for (const r of [content, mine, staff, texts, wiki, subs, shared]) if (r.error) throw r.error;
   SUB_ROWS = subs.data;
+  SHARED_ROWS = shared.data;
   // app.js calls this each time it opens a week (also a week first opened
   // now, which has no saved copy to add the submissions to).
-  window.pupWeekLoaded = (k, S) => { if (isWeekKey(k)) addSubmissions(k, S); };
+  window.pupWeekLoaded = (k, S) => { if (isWeekKey(k)) { addSubmissions(k, S); addSharedItems(k, S); } };
   const C = Object.fromEntries(content.data.map(r => [r.key, r.data]));
   const U = Object.fromEntries(mine.data.map(r => [r.key, r.data]));
   const T = Object.fromEntries((staff.data || []).map(r => [r.key, r.data]));
@@ -246,6 +250,12 @@ async function loadAll(uid) {
   const people = { ...(T['pup-proto-people'] || {}) };
   Object.assign(people, peopleFromMembers());
   if (isStaff()) people.roster = await loadClassList(people.roster);
+  // Participants pick classmates to share slide notes with (names only).
+  else people.roster = members.filter(m => m.role === 'participant' && m.user_id !== me.user_id)
+    .map(m => ({ id: m.user_id, uid: m.user_id, name: m.display_name || 'A participant' }));
+  NAME_UID.clear();
+  for (const m of members) if (m.display_name) NAME_UID.set(m.display_name, m.user_id);
+  for (const r of people.roster || []) if (r.name && r.uid) NAME_UID.set(r.name, r.uid);
   STORE.set('pup-proto-people', JSON.stringify(people));
   if (T[LABSOL]) STORE.set(LABSOL, JSON.stringify(T[LABSOL]));
 
@@ -265,6 +275,7 @@ async function loadAll(uid) {
       BASE.set('week:' + k, JSON.stringify(sharedOfWeek(S)));
     }
     addSubmissions(k, S);
+    addSharedItems(k, S);
     // A copy saved without the week's settings (by the first version of this
     // file) can't be opened; let the app start that week afresh.
     if (Object.keys(S).length && S.states) STORE.set(k, JSON.stringify(S));
@@ -527,7 +538,155 @@ async function sendEarlierSubmissions() {
     let S;
     try { S = JSON.parse(v); } catch (e) { continue; }
     if ((S.subs || []).some(x => x && !x._from) || (S.qsubs || []).some(x => x && !x._from)) await saveSubmissions(k, S);
+    // Sets and notes saved before they were shared for real.
+    await saveSharedItems(k, S);
   }
+}
+
+// ---------------------------------------------------------------- shared sets and notes
+// Each annotation set you own (with its annotations) and each slide note you
+// share is a row in shared_items, readable by whoever it's shared with (and the
+// Course Lead). When a week loads, what others shared with you is added to it,
+// marked _from (its owner) so it stays out of your own saved copy. Your part of
+// others' items goes back to their row: your notes in a set shared as
+// editable, and (staff) replies to questions. Other people's annotations in
+// your own sets come back to you the same way.
+const SHARED_COLS = 'owner_id,owner_name,week_key,kind,item_id,audience,recipients,editable,data';
+let SHARED_ROWS = [];
+const SHARED_BASE = new Map();    // owner|week|kind|item -> last sent part (JSON)
+const NAME_UID = new Map();       // a person's name in the app -> their user id
+const shKey = (owner, week, kind, item) => [owner, week, kind, item].join('|');
+const fidOf = (owner, id) => 'x' + String(owner).replace(/-/g, '') + '_' + id;
+const isForeignSet = (S, id) => (S.sets || []).some(x => x._from && x.id === id);
+const strip = a => { const { _from, _oid, _by, _mine, ...o } = a; return o; };
+const audienceOf = st => {
+  const sh = st.shares || [];
+  if (st.ask) return 'staff';
+  if (sh.some(x => /cohort/i.test(x.to || ''))) return 'cohort';
+  if (sh.some(x => /facilitator/i.test(x.to || ''))) return 'staff';
+  return 'private';
+};
+const allFrozen = st => (st.shares || []).length > 0 && st.shares.every(x => /frozen/i.test(x.mode || ''));
+
+function addSharedItems(week, S) {
+  if (!Array.isArray(S.sets)) return;
+  S.sets = S.sets.filter(x => !x._from);
+  S.anns = (S.anns || []).filter(a => !a._from && !/^x[0-9a-f]{32}_/.test(String(a.set || '')));
+  S.sshare = (S.sshare || []).filter(x => !x._from);
+  for (const r of SHARED_ROWS) {
+    if (r.week_key !== week) continue;
+    const anns = Array.isArray(r.data.anns) ? r.data.anns : [];
+    if (r.owner_id === me.user_id) {
+      if (r.kind === 'note') {
+        if (!S.sshare.some(x => String(x.id) === r.item_id)) S.sshare.push(r.data);
+        SHARED_BASE.set(shKey(me.user_id, week, 'note', r.item_id), JSON.stringify(noteRow(r.data)));
+        continue;
+      }
+      let st = S.sets.find(x => x.id === r.item_id);
+      if (!st) { st = { ...r.data.set, vis: true }; S.sets.push(st); }
+      for (const a of anns) {
+        if (a.uid && a.uid !== me.user_id) { S.anns.push({ ...a, id: fidOf(a.uid, a.id), set: st.id, _from: a.uid, _oid: a.id, _by: a.uid }); continue; }
+        const mine = S.anns.find(x => x.id === a.id && x.set === st.id);
+        if (!mine) S.anns.push(strip({ ...a }));
+        else if (a.ask) mine.ask = a.ask;          // replies from the facilitators
+      }
+      SHARED_BASE.set(shKey(me.user_id, week, 'set', r.item_id), JSON.stringify(setRow(S, st)));
+      continue;
+    }
+    if (r.kind === 'note') {
+      const n = r.data;
+      const who = String(n.who || '').startsWith('f:') ? n.who : 'p:' + (r.owner_name || 'A participant');
+      const to = (r.recipients || []).includes(me.user_id) ? [...(n.to || []), 'You'] : (n.to || []);
+      S.sshare.push({ ...n, id: fidOf(r.owner_id, r.item_id), who, to, _from: r.owner_id, _id: r.item_id });
+      continue;
+    }
+    const fid = fidOf(r.owner_id, r.item_id);
+    S.sets.push({ ...r.data.set, id: fid, owner: r.owner_name || 'A participant', perm: r.editable ? 'edit' : 'view',
+      vis: true, _from: r.owner_id, _id: r.item_id });
+    const shown = !isLead() && allFrozen(r.data.set || {}) && Array.isArray(r.data.snap) ? r.data.snap : anns;
+    for (const a of shown) S.anns.push({ ...a, id: fidOf(r.owner_id, a.id), set: fid, _from: r.owner_id, _oid: a.id, _by: a.uid,
+      _mine: a.uid === me.user_id });
+    SHARED_BASE.set(shKey(r.owner_id, week, 'set', r.item_id), JSON.stringify(foreignPart(S, fid)));
+  }
+}
+
+// What you own of a set, as stored.
+function setRow(S, st) {
+  const { vis, ...set } = strip(st);
+  return { set, anns: (S.anns || []).filter(a => a.set === st.id && !a._from).map(strip) };
+}
+// Your part of someone else's set: your notes, or (staff) the questions with your replies.
+function foreignPart(S, fid) {
+  const st = (S.sets || []).find(x => x.id === fid);
+  const anns = (S.anns || []).filter(a => a.set === fid);
+  const mine = st && st.ask ? anns : anns.filter(a => a._mine || !a._from);
+  return { anns: mine.map(a => ({ ...strip(a), id: a._oid || a.id, set: st && st._id })) };
+}
+const noteRow = n => strip(n);
+
+async function saveSharedItems(week, S) {
+  const sent = new Set();
+  for (const st of S.sets || []) {
+    if (st.id === FAC_SET) continue;
+    if (st._from) {
+      if (!(st.perm === 'edit' || (st.ask && isStaff()))) continue;
+      const key = shKey(st._from, week, 'set', st._id), part = foreignPart(S, st.id), s = JSON.stringify(part);
+      if (SHARED_BASE.get(key) === s) continue;
+      const cur = SHARED_ROWS.find(r => r.owner_id === st._from && r.week_key === week && r.kind === 'set' && r.item_id === st._id);
+      const { error } = await sb.from('shared_items').update({ data: { ...(cur ? cur.data : {}), anns: part.anns } })
+        .eq('course_id', course.id).eq('owner_id', st._from).eq('week_key', week).eq('kind', 'set').eq('item_id', st._id);
+      if (error) throw error;
+      SHARED_BASE.set(key, s);
+      continue;
+    }
+    if (st.owner !== 'You') continue;
+    const key = shKey(me.user_id, week, 'set', st.id);
+    const row = setRow(S, st), s = JSON.stringify(row);
+    const audience = audienceOf(st);
+    if (audience === 'private' && !row.anns.length) continue;   // nothing in it to keep
+    sent.add(key);
+    if (SHARED_BASE.get(key) === s) continue;
+    // A set shared only as frozen copies: others see it as it was when shared.
+    let snap;
+    if (audience !== 'private' && allFrozen(st)) {
+      let prev = null;
+      try { prev = JSON.parse(SHARED_BASE.get(key) || 'null'); } catch (e) { /* none */ }
+      const old = SHARED_ROWS.find(r => r.owner_id === me.user_id && r.week_key === week && r.kind === 'set' && r.item_id === st.id);
+      snap = prev && old && Array.isArray(old.data.snap) && JSON.stringify(prev.set.shares) === JSON.stringify(row.set.shares)
+        ? old.data.snap : row.anns;
+    }
+    const data = snap ? { ...row, snap } : row;
+    await upsert('shared_items', { course_id: course.id, owner_id: me.user_id, week_key: week, kind: 'set', item_id: st.id,
+      audience, editable: (st.shares || []).some(x => /edit/i.test(x.mode || '')), recipients: [], data },
+      'course_id,owner_id,week_key,kind,item_id');
+    rememberRow(week, 'set', st.id, data);
+    SHARED_BASE.set(key, s);
+  }
+  for (const n of S.sshare || []) {
+    if (n._from || !n.id) continue;
+    const key = shKey(me.user_id, week, 'note', n.id);
+    sent.add(key);
+    const data = noteRow(n), s = JSON.stringify(data);
+    if (SHARED_BASE.get(key) === s) continue;
+    const recipients = n.aud === 'people' ? [...new Set((n.to || []).map(x => NAME_UID.get(x)).filter(Boolean))] : [];
+    await upsert('shared_items', { course_id: course.id, owner_id: me.user_id, week_key: week, kind: 'note', item_id: String(n.id),
+      audience: n.aud === 'people' ? 'people' : 'staff', editable: false, recipients, data }, 'course_id,owner_id,week_key,kind,item_id');
+    SHARED_BASE.set(key, s);
+  }
+  // Sets you removed and notes you stopped sharing.
+  for (const key of [...SHARED_BASE.keys()]) {
+    const [owner, wk, kind, item] = key.split('|');
+    if (owner !== me.user_id || wk !== week || sent.has(key)) continue;
+    const { error } = await sb.from('shared_items').delete().eq('course_id', course.id).eq('owner_id', me.user_id)
+      .eq('week_key', week).eq('kind', kind).eq('item_id', item);
+    if (error) throw error;
+    SHARED_BASE.delete(key);
+    SHARED_ROWS = SHARED_ROWS.filter(r => !(r.owner_id === me.user_id && r.week_key === week && r.kind === kind && r.item_id === item));
+  }
+}
+function rememberRow(week, kind, item, data) {
+  const r = SHARED_ROWS.find(x => x.owner_id === me.user_id && x.week_key === week && x.kind === kind && x.item_id === item);
+  if (r) r.data = data; else SHARED_ROWS.push({ owner_id: me.user_id, week_key: week, kind, item_id: item, data });
 }
 
 const timers = new Map();
@@ -585,10 +744,13 @@ async function save(k) {
     // the shared copy.
     // Answers sent for grading also go to week_submissions; other people's
     // (which staff see for grading) stay out of the personal copy.
-    const personal = { ...val, anns: (val.anns || []).filter(a => a.set !== FAC_SET),
+    const personal = { ...val, anns: (val.anns || []).filter(a => a.set !== FAC_SET && !a._from && !isForeignSet(val, a.set)),
+      sets: (val.sets || []).filter(x => !x._from),
+      sshare: (val.sshare || []).filter(x => !x._from),
       subs: (val.subs || []).filter(x => !x._from), qsubs: (val.qsubs || []).filter(x => !x._from) };
     await upsert('user_state', userRow(k, personal), 'course_id,user_id,key');
     await saveSubmissions(k, val);
+    await saveSharedItems(k, val);
     if (isStaff()) await saveShared('week:' + k, sharedOfWeek(val));
   } else if (isTextKey(k)) {
     if (isStaff()) await upsert('reading_texts',
