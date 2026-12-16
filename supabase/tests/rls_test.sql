@@ -571,6 +571,84 @@ select t.ok(t.n($$select * from public.week_submissions where kind = 'quiz' and 
 select t.fails($$delete from public.week_submissions$$, 'nobody deletes sent answers');
 select t.as_user(:A);
 select t.ok(t.n($$select * from public.week_submissions where item_id = 's1' and data->'comments'->0->>'text' = 'Good.'$$) = 1, 'Ana sees the facilitator''s comment');
+------------------------------------------------------------------ discussion board
+select t.as_user(:A);
+insert into public.discussion_posts (course_id, title, body, user_id, author_name, author_role, pinned)
+values (:C, '  Is labour-power a commodity?  ', 'Opening post', :B, 'Forged', 'lead', true);
+select t.ok(t.n($$select * from public.discussion_posts where title = 'Is labour-power a commodity?'
+  and user_id = '00000000-0000-0000-0000-0000000000a1' and author_name = 'Ana' and author_role = 'participant' and not pinned$$) = 1,
+  'a participant starts a topic; author, name and role come from the class list, and they cannot pin it');
+insert into t.ids select 'topic', id from public.discussion_posts where title = 'Is labour-power a commodity?';
+select t.fails($$insert into public.discussion_posts (course_id, title, body) values ((select id from public.courses where slug='political-economy-101'), '', 'x')$$,
+  'a topic needs a title');
+select t.fails($$insert into public.discussion_posts (course_id, title, body) values ((select id from public.courses where slug='other-course'), 'Hi', 'x')$$,
+  'nobody posts in a course they are not in');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.discussion_posts') = 1, 'another participant reads the topic');
+insert into public.discussion_posts (course_id, parent_id, body, title)
+select :C, id, 'A reply from Ben', 'ignored' from t.ids where name = 'topic';
+select t.ok(t.n($$select * from public.discussion_posts p join t.ids i on i.name = 'topic' and p.topic_id = i.id and p.parent_id = i.id where p.title = '' and p.author_name = 'Ben'$$) = 1,
+  'a participant replies to the topic');
+insert into t.ids select 'reply', id from public.discussion_posts where body = 'A reply from Ben';
+select t.ok(t.changed($$update public.discussion_posts set body = 'hacked' where title = 'Is labour-power a commodity?'$$) = 0,
+  'a participant cannot edit someone else''s post');
+select t.ok(t.changed($$update public.discussion_posts set removed_at = now() where title = 'Is labour-power a commodity?'$$) = 0,
+  'a participant cannot remove someone else''s post');
+select t.as_user(:F);
+insert into public.discussion_posts (course_id, parent_id, body)
+select :C, id, 'Facilitator answers Ben' from t.ids where name = 'reply';
+select t.ok(t.n($$select * from public.discussion_posts p join t.ids i on i.name = 'topic' and p.topic_id = i.id where p.body = 'Facilitator answers Ben' and p.author_role = 'facilitator' and p.author_tag = 'JM'$$) = 1,
+  'a facilitator replies to a reply, and it stays in the same topic');
+select t.fails($$update public.discussion_posts set body = 'rewritten by staff' where body = 'A reply from Ben'$$,
+  'a facilitator cannot rewrite a participant''s post');
+select t.ok(t.changed($$update public.discussion_posts set pinned = true where title = 'Is labour-power a commodity?'$$) = 1
+  and t.n('select * from public.discussion_posts where pinned') = 1, 'a facilitator pins a topic');
+select t.as_user(:A);
+select t.ok(t.changed($$update public.discussion_posts set body = 'Opening post, edited', pinned = false where title = 'Is labour-power a commodity?'$$) = 1
+  and t.n($$select * from public.discussion_posts where body = 'Opening post, edited' and edited_at is not null and pinned$$) = 1,
+  'the author edits their post (but cannot unpin it)');
+select t.as_user(:F);
+select t.ok(t.changed($$update public.discussion_posts set removed_at = now() where body = 'A reply from Ben'$$) = 1
+  and t.n($$select * from public.discussion_posts where removed_by = 'staff' and body = '' and refs = '{}'::jsonb$$) = 1,
+  'a facilitator removes a post; its text is gone and its place in the thread stays');
+select t.as_user(:B);
+select t.ok(t.changed($$update public.discussion_posts set body = 'back again' where removed_by = 'staff'$$) = 1
+  and t.n($$select * from public.discussion_posts where removed_by = 'staff' and body = ''$$) = 1,
+  'a removed post cannot be brought back by editing it');
+select t.fails('delete from public.discussion_posts', 'nobody deletes posts outright from the page');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.discussion_posts') = 0, 'someone still waiting for approval (and lead of another course) cannot read this course''s discussion');
+------------------------------------------------------------------ course videos
+select t.as_user(:F);
+select t.ok(t.changed($$insert into public.course_videos (course_id, week_key, source, yt, status, parts, drive_file)
+  values ((select id from public.courses where slug='political-economy-101'), 's1', 'youtube', 'ksGnXTivB5U', 'ready', '{forged}', 'forged')$$) = 1,
+  'facilitator adds a YouTube video');
+select t.ok(t.n($$select * from public.course_videos where yt = 'ksGnXTivB5U' and status = 'pending' and parts = '{}' and drive_file is null$$) = 1,
+  'a new YouTube video waits for the worker, whatever the page sent');
+select t.ok(t.changed($$insert into public.course_videos (course_id, week_key, source, title, parts, drive_file)
+  values ((select id from public.courses where slug='political-economy-101'), 's1', 'upload', 'Our Talk', '{p1,p2}', 'f1')$$) = 1,
+  'facilitator adds an uploaded video');
+select t.ok(t.changed($$update public.course_videos set title = 'Renamed', parts = '{x}', status = 'ready' where yt = 'ksGnXTivB5U'$$) = 1, 'facilitator renames a video');
+select t.ok(t.n($$select * from public.course_videos where title = 'Renamed' and status = 'pending' and parts = '{}'$$) = 1,
+  'staff cannot mark a YouTube video ready or change its Drive parts');
+select t.as_user(:A);
+select t.ok(t.n('select * from public.course_videos') = 1, 'participant sees only the ready video');
+select t.fails($$insert into public.course_videos (course_id, week_key, source, title, parts)
+  values ((select id from public.courses where slug='political-economy-101'), 's1', 'upload', 'Mine', '{p}')$$,
+  'participants cannot add videos');
+select t.ok(t.changed($$delete from public.course_videos$$) = 0, 'participants cannot remove videos');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.course_videos') = 0, 'a lead of another course cannot see them');
+reset role;
+set role service_role;
+update public.course_videos set status = 'ready', parts = '{a,b}', drive_file = 'd' where yt = 'ksGnXTivB5U';
+\echo '  ok: the server (service role) marks a downloaded video ready'
+reset role;
+set role authenticated;
+select t.as_user(:A);
+select t.ok(t.n('select * from public.course_videos') = 2, 'participant sees it once it is ready');
+select t.as_user(:F);
+select t.ok(t.changed($$delete from public.course_videos$$) = 2, 'facilitator removes videos');
 
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);

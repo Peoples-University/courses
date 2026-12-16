@@ -37,6 +37,7 @@ const MODULE_SCRIPTS = [
   'modules.js',
   'lab.js',
   'kahoot.js',
+  'discussion.js',   // General → Discussion (not a week module, but loads the same way)
 ];
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 const ROLE_LETTER = { participant: 'p', facilitator: 'i', lead: 'l' };
@@ -63,7 +64,8 @@ const WIKI_QUOTES = 'pup-wiki-quotes';
 const STAFF_KEYS = new Set(['pup-proto-people']);
 // Lab solutions: { <module id>: { file, name } }, staff only (the file ids too).
 const LABSOL = 'pup-proto-labsol';
-const PERSONAL_KEYS = new Set(['pup-moved-anns', 'pup-theme', 'pup-tts-voice']);
+// pup-disc-tray: what you saved to put in a Discussion post; pup-disc-seen: which posts you've read.
+const PERSONAL_KEYS = new Set(['pup-moved-anns', 'pup-theme', 'pup-tts-voice', 'pup-disc-tray', 'pup-disc-seen']);
 const isWeekKey = k => k === 'pup-s3-proto-v1' ||
   (k.startsWith('pup-proto-') && !SHARED_KEYS.has(k) && !STAFF_KEYS.has(k) && k !== LABSOL && k !== WIKI_KEY);
 const isTextKey = k => k.startsWith('pup-text-');

@@ -29,6 +29,9 @@ enforced by the database's row-level security rules in
   them and staff until approved) and add new versions to approved pages; only
   facilitators approve, rename, delete or restore pages, and only the Course
   Lead deletes a page for good. Each person's wiki quotations are their own.
+- The Discussion board (General → Discussion) is open to everyone in the course.
+  People edit and remove their own posts; facilitators and the Course Lead can
+  also remove any post and pin topics, but not rewrite someone else's words.
 - New sign-ups wait for the Course Lead's approval unless they were invited.
 
 ## Testing the privacy rules
