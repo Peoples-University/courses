@@ -530,6 +530,37 @@ select t.ok(t.changed($$update public.discussion_posts set body = 'back again' w
 select t.fails('delete from public.discussion_posts', 'nobody deletes posts outright from the page');
 select t.as_user(:O);
 select t.ok(t.n('select * from public.discussion_posts') = 0, 'someone still waiting for approval (and lead of another course) cannot read this course''s discussion');
+------------------------------------------------------------------ course videos
+select t.as_user(:F);
+select t.ok(t.changed($$insert into public.course_videos (course_id, week_key, source, yt, status, parts, drive_file)
+  values ((select id from public.courses where slug='political-economy-101'), 's1', 'youtube', 'ksGnXTivB5U', 'ready', '{forged}', 'forged')$$) = 1,
+  'facilitator adds a YouTube video');
+select t.ok(t.n($$select * from public.course_videos where yt = 'ksGnXTivB5U' and status = 'pending' and parts = '{}' and drive_file is null$$) = 1,
+  'a new YouTube video waits for the worker, whatever the page sent');
+select t.ok(t.changed($$insert into public.course_videos (course_id, week_key, source, title, parts, drive_file)
+  values ((select id from public.courses where slug='political-economy-101'), 's1', 'upload', 'Our Talk', '{p1,p2}', 'f1')$$) = 1,
+  'facilitator adds an uploaded video');
+select t.ok(t.changed($$update public.course_videos set title = 'Renamed', parts = '{x}', status = 'ready' where yt = 'ksGnXTivB5U'$$) = 1, 'facilitator renames a video');
+select t.ok(t.n($$select * from public.course_videos where title = 'Renamed' and status = 'pending' and parts = '{}'$$) = 1,
+  'staff cannot mark a YouTube video ready or change its Drive parts');
+select t.as_user(:A);
+select t.ok(t.n('select * from public.course_videos') = 1, 'participant sees only the ready video');
+select t.fails($$insert into public.course_videos (course_id, week_key, source, title, parts)
+  values ((select id from public.courses where slug='political-economy-101'), 's1', 'upload', 'Mine', '{p}')$$,
+  'participants cannot add videos');
+select t.ok(t.changed($$delete from public.course_videos$$) = 0, 'participants cannot remove videos');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.course_videos') = 0, 'a lead of another course cannot see them');
+reset role;
+set role service_role;
+update public.course_videos set status = 'ready', parts = '{a,b}', drive_file = 'd' where yt = 'ksGnXTivB5U';
+\echo '  ok: the server (service role) marks a downloaded video ready'
+reset role;
+set role authenticated;
+select t.as_user(:A);
+select t.ok(t.n('select * from public.course_videos') = 2, 'participant sees it once it is ready');
+select t.as_user(:F);
+select t.ok(t.changed($$delete from public.course_videos$$) = 2, 'facilitator removes videos');
 
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);
