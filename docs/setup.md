@@ -173,6 +173,12 @@ Drive files in place).
   Google, so large files never pass through the function. This needs the same
   Google connection as Labs (`drive.file`, and edit access to the course's
   first Drive folder; see 5a).
+- **Transcripts.** Uploaded videos, and YouTube videos with no captions, get a
+  transcript made from their audio with Whisper (faster-whisper, model
+  `small.en`; set `WHISPER_MODEL=medium.en` for better accuracy on a fast
+  computer). The same worker does it after downloads. Staff can ask again
+  with **Make Transcript** / **Redo Transcript**. On a Mac it needs
+  `python3 -m pip install --user faster-whisper` once.
 - **Download Now.** While a YouTube video is waiting, staff see a **⬇ Download
   Now** button that starts the workflow at once (action `video_run`). To turn it
   on, make a GitHub fine-grained token (Settings → Developer settings →
