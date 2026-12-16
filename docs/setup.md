@@ -173,6 +173,13 @@ Drive files in place).
   Google, so large files never pass through the function. This needs the same
   Google connection as Labs (`drive.file`, and edit access to the course's
   first Drive folder; see 5a).
+- **Download Now.** While a YouTube video is waiting, staff see a **⬇ Download
+  Now** button that starts the workflow at once (action `video_run`). To turn it
+  on, make a GitHub fine-grained token (Settings → Developer settings →
+  Fine-grained tokens; repository: this one only; permission **Actions: Read and
+  write**), save it as the repository secret **VIDEOS_DISPATCH_TOKEN**, then run
+  **Deploy server functions**, which copies it to the server. Nobody needs to
+  paste it again until it expires.
 - **From YouTube.** The page adds a waiting row. The **Download course
   videos** workflow (`.github/workflows/videos.yml`, every 15 minutes)
   downloads it the way the Prism download manager does (yt-dlp's nightly
@@ -191,6 +198,10 @@ Drive files in place).
   GOOGLE_CLIENT_ID=<client id> GOOGLE_CLIENT_SECRET=<client secret> \
   node scripts/videos/fetch.mjs     # needs yt-dlp, deno and ffmpeg
   ```
+
+  On a Mac, run `node scripts/videos/fetch.mjs --setup` once: it asks for the
+  two secret keys and keeps them in your login Keychain, so after that the
+  command above is just `node scripts/videos/fetch.mjs`.
 
   With the Prism app installed, the script uses Prism's own copies of
   yt-dlp, deno and ffmpeg. Add `DOWNLOADER=prism` to have the Prism app do

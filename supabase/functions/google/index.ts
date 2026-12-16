@@ -396,6 +396,28 @@ async function handle(req: Request, c: Caller, b: Record<string, any>): Promise<
       if (!url) throw new Fail('google_error', 502, 'Google gave no upload link.');
       return json(req, { upload_url: url, folder: parent });
     }
+    case 'video_run': {
+      // Staff: start the "Download course videos" workflow now instead of
+      // waiting for its next scheduled run. Uses VIDEOS_DISPATCH_TOKEN, a
+      // GitHub token that may only run this repository's workflows, set on the
+      // server by the "Deploy server functions" workflow; nobody pastes it.
+      need(c, 'staff');
+      const tok = env('VIDEOS_DISPATCH_TOKEN');
+      if (!tok) throw new Fail('no_dispatch_token', 409, 'The “Download Now” button isn’t set up yet (VIDEOS_DISPATCH_TOKEN).');
+      const repo = env('VIDEOS_REPO') || 'Peoples-University/courses';
+      const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/videos.yml/dispatches`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'course-site' },
+        body: JSON.stringify({ ref: 'main' }),
+      });
+      if (r.status !== 204) {
+        const t = (await r.text()).slice(0, 200);
+        throw new Fail('dispatch_failed', 502, r.status === 401 || r.status === 403 || r.status === 404
+          ? 'GitHub refused to start the downloader. The VIDEOS_DISPATCH_TOKEN may have expired or lack “Actions: write” on the repository.'
+          : `GitHub answered ${r.status}: ${t}`);
+      }
+      return json(req, { started: true });
+    }
     default:
       throw new Fail('unknown_action');
   }

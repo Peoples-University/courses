@@ -276,6 +276,34 @@ function why(e) {
   return m.slice(0, 300);
 }
 
+// On a Mac the four settings can be kept in the login Keychain after one
+// `--setup`, so later runs need no pasting.
+const KEYS = ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'];
+const DEFAULTS = { SUPABASE_URL: 'https://eubjcsknvlzgyyyvwwks.supabase.co', GOOGLE_CLIENT_ID: '336767602106-kifmp3474i6mhlf6ess8vgfoduqhcam6.apps.googleusercontent.com' };
+const KC = 'course-videos';
+async function fromKeychain() {
+  for (const k of KEYS) {
+    if (env(k)) continue;
+    if (process.platform === 'darwin') {
+      const v = await run('security', ['find-generic-password', '-a', KC, '-s', KC + ':' + k, '-w']).catch(() => '');
+      if (v.trim()) { process.env[k] = v.trim(); continue; }
+    }
+    if (DEFAULTS[k]) process.env[k] = DEFAULTS[k];
+  }
+}
+async function setup() {
+  if (process.platform !== 'darwin') throw new Error('--setup keeps the keys in the macOS Keychain; elsewhere set them as environment variables');
+  const rl = (await import('node:readline/promises')).createInterface({ input: process.stdin, output: process.stdout });
+  for (const k of ['SUPABASE_SERVICE_KEY', 'GOOGLE_CLIENT_SECRET']) {
+    const v = (await rl.question(k === 'SUPABASE_SERVICE_KEY' ? 'Supabase secret key (Project Settings > API Keys): ' : 'Google client secret: ')).trim();
+    if (!v) { console.log('  skipped'); continue; }
+    await run('security', ['add-generic-password', '-U', '-a', KC, '-s', KC + ':' + k, '-w', v]);
+    console.log('  saved in your Keychain');
+  }
+  rl.close();
+  console.log('Done. From now on just run: node scripts/videos/fetch.mjs');
+}
+
 async function main() {
   const a = process.argv.slice(2);
   if (a[0] === '--captions') { console.log(JSON.stringify(transcript(JSON.parse(await readFile(a[1], 'utf8'))), null, 1)); return; }
@@ -286,7 +314,9 @@ async function main() {
     console.log(r.file, r.info.title, r.info.duration, 'captions:', !!r.captions);
     return;
   }
-  for (const k of ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET']) if (!env(k)) throw new Error(k + ' is not set');
+  if (a[0] === '--setup') return setup();
+  await fromKeychain();
+  for (const k of KEYS) if (!env(k)) throw new Error(k + ' is not set' + (process.platform === 'darwin' ? ' (run once: node scripts/videos/fetch.mjs --setup)' : ''));
   // rows a crashed run left 'working' for over an hour go back in the queue
   await db(`course_videos?status=eq.working&updated_at=lt.${new Date(Date.now() - 3600_000).toISOString()}`, {
     method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'pending' }),
