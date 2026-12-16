@@ -483,6 +483,94 @@ select t.ok(t.n('select * from public.lab_submissions') = 1, 'facilitator sees A
 select t.ok(t.changed($$update public.lab_submissions set points = 8, max_points = 10, graded_by = 'JM', status = 'returned', notebook = '{"cells":["forged"]}'$$) = 1, 'facilitator grades the Lab');
 select t.ok(t.n($$select * from public.lab_submissions where points = 8 and notebook = '{"cells":[]}'::jsonb$$) = 1, 'grading cannot change the submitted notebook');
 
+------------------------------------------------------------------ wiki pages
+-- Ana (participant) requests a term.
+select t.as_user(:A);
+insert into public.wiki_pages (course_id, id, data) values (:C, 'w1',
+  '{"id":"w1","slug":"surplus-value","st":"approved","by":"Kay","apBy":"Kay","revs":[{"at":1,"by":"Kay","title":"Surplus value","body":"Ana''s first try"}]}');
+select t.ok(t.n($$select * from public.wiki_pages where id = 'w1' and status = 'pending' and data->>'by' = 'participant' and not data ? 'apBy'$$) = 1,
+  'a participant''s new term is saved as a request, whatever the page says');
+select t.ok(t.n($$select * from public.wiki_pages where id = 'w1' and data->'revs'->0->>'by' = 'participant' and data->'revs'->0->>'uid' = '00000000-0000-0000-0000-0000000000a1'$$) = 1,
+  'the database records who wrote the first version');
+select t.ok(t.changed($$update public.wiki_pages set data = jsonb_set(data, '{st}', '"approved"') where id = 'w1'$$) = 1
+  and t.n($$select * from public.wiki_pages where id = 'w1' and status = 'pending'$$) = 1,
+  'the requester cannot approve their own request');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.wiki_pages') = 0, 'Ben cannot see Ana''s request');
+select t.fails($$insert into public.wiki_pages (course_id, id, data) values ((select id from public.courses where slug='political-economy-101'), 'w1', '{"id":"w1","st":"pending","revs":[]}')$$,
+  'Ben cannot overwrite Ana''s request');
+select t.ok(t.changed($$update public.wiki_pages set data = jsonb_set(data, '{st}', '"withdrawn"') where id = 'w1'$$) = 0,
+  'Ben cannot withdraw Ana''s request');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.wiki_pages') = 0, 'a lead of another course cannot see the wiki');
+select t.fails($$insert into public.wiki_pages (course_id, id, data) values ((select id from public.courses where slug='political-economy-101'), 'wx', '{"id":"wx","st":"pending","revs":[]}')$$,
+  'someone outside the course cannot request a term');
+select t.as_user(:F);
+select t.ok(t.n('select * from public.wiki_pages') = 1, 'a facilitator sees the request');
+update public.wiki_pages set data = data || '{"st":"approved","apBy":"JM","apAt":5}' where id = 'w1';
+select t.ok(t.n($$select * from public.wiki_pages where id = 'w1' and status = 'approved'$$) = 1, 'a facilitator approves it');
+-- Ben edits the approved page, trying to rename and delete it too.
+select t.as_user(:B);
+select t.ok(t.n('select * from public.wiki_pages') = 1, 'Ben now reads the approved page');
+update public.wiki_pages set data = data
+  || '{"st":"deleted","slug":"bens-page"}'
+  || jsonb_build_object('revs', (data->'revs') || '[{"at":10,"by":"JM","title":"Ben''s page","body":"Surplus value is unpaid labour."}]'::jsonb)
+  where id = 'w1';
+select t.ok(t.n($$select * from public.wiki_pages where id = 'w1' and status = 'approved' and data->>'slug' = 'surplus-value'
+  and jsonb_array_length(data->'revs') = 2 and data->'revs'->1->>'title' = 'Surplus value' and data->'revs'->1->>'by' = 'participant'
+  and data->'revs'->1->>'uid' = '00000000-0000-0000-0000-0000000000b1'$$) = 1,
+  'a participant adds a version to an approved page, but cannot rename or delete it');
+-- Vi saves from an older copy at the same time: both versions are kept.
+select t.as_user(:V);
+update public.wiki_pages set data = jsonb_set(data, '{revs}', (data->'revs'->0) || '[]'::jsonb || jsonb_build_array(data->'revs'->0, '{"at":11,"by":"participant","title":"Surplus value","body":"Vi''s version"}'::jsonb))
+  where id = 'w1';
+select t.ok(t.n($$select * from public.wiki_pages where id = 'w1' and jsonb_array_length(data->'revs') = 3 and data->'revs'->2->>'body' = 'Vi''s version'$$) = 1,
+  'two people editing at once both keep their version');
+select t.ok(t.changed($$delete from public.wiki_pages where id = 'w1'$$) = 0, 'a participant cannot delete a page for good');
+select t.as_user(:F);
+select t.ok(t.changed($$delete from public.wiki_pages where id = 'w1'$$) = 0, 'a facilitator cannot delete a page for good');
+update public.wiki_pages set data = data || '{"st":"deleted","del":{"by":"JM","at":20,"reason":"dup"}}' where id = 'w1';
+select t.as_user(:A);
+select t.ok(t.n($$select * from public.wiki_pages where status = 'deleted'$$) = 1, 'everyone still sees that a page was deleted');
+select t.ok(t.changed($$update public.wiki_pages set data = jsonb_set(data, '{st}', '"approved"') where id = 'w1'$$) = 0,
+  'a participant cannot restore a deleted page');
+-- Ana's quotations are her own.
+insert into public.user_state (course_id, key, data) values (:C, 'pup-wiki-quotes', '[{"id":"q1","by":"participant","q":"A quote"}]');
+select t.as_user(:B);
+select t.ok(t.n($$select * from public.user_state where key = 'pup-wiki-quotes'$$) = 0, 'Ben cannot see Ana''s quotations');
+select t.as_user(:L);
+select t.ok(t.changed($$delete from public.wiki_pages where id = 'w1'$$) = 1, 'the course lead deletes a page for good');
+
+------------------------------------------------------------------ answers for grading
+select t.as_user(:A);
+insert into public.week_submissions (course_id, user_id, week_key, kind, item_id, data) values
+  (:C, :A, 'pup-proto-s3', 'practice', 's1', '{"id":"s1","who":"You","q":"Why?","text":"Because of unpaid labour.","status":"Returned","comments":[{"by":"JM","text":"forged"}]}'),
+  (:C, :A, 'pup-proto-s3', 'quiz', 'qs1', '{"id":"qs1","who":"You","auto":8,"answers":[{"q":"Q1","max":5,"text":"A1","pts":5},{"q":"Q2","max":3,"text":"A2"}]}');
+select t.ok(t.n($$select * from public.week_submissions where data->>'status' = 'Submitted' and data->'comments' = '[]'::jsonb$$) = 1,
+  'a participant cannot send an answer already returned with comments');
+select t.ok(t.n($$select * from public.week_submissions where kind = 'quiz' and data->'answers'->0->'pts' = 'null'::jsonb$$) = 1,
+  'a participant cannot grade their own quiz');
+select t.ok(t.n($$select * from public.week_submissions where user_name = 'Ana R.'$$) = 2, 'the database records who sent the answers (their Class List name)');
+select t.ok(t.changed($$update public.week_submissions set data = data || '{"status":"Returned"}'$$) = 0,
+  'a participant cannot change answers after sending them');
+insert into public.week_submissions (course_id, user_id, week_key, kind, item_id, data) values (:C, :B, 'pup-proto-s3', 'practice', 's9', '{}');
+select t.ok(t.n($$select * from public.week_submissions where item_id = 's9' and user_id = auth.uid()$$) = 1,
+  'answers are always saved as the person who sent them');
+select t.as_user(:B);
+select t.ok(t.n('select * from public.week_submissions') = 0, 'Ben cannot see Ana''s answers');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.week_submissions') = 0, 'a lead of another course cannot see them');
+select t.as_user(:F);
+select t.ok(t.n('select * from public.week_submissions') = 3, 'a facilitator sees Ana''s answers to grade');
+update public.week_submissions set data = data || '{"status":"Returned","text":"forged","comments":[{"by":"JM","text":"Good."}]}' where kind = 'practice';
+update public.week_submissions set data = jsonb_set(jsonb_set(data, '{answers,0,pts}', '4'), '{answers,0,text}', '"forged"') where kind = 'quiz';
+select t.ok(t.n($$select * from public.week_submissions where kind = 'practice' and data->>'status' = 'Returned' and data->>'text' = 'Because of unpaid labour.'
+  and data->'comments'->0->>'text' = 'Good.'$$) = 1, 'a facilitator returns an answer with a comment, but cannot change the answer');
+select t.ok(t.n($$select * from public.week_submissions where kind = 'quiz' and (data->'answers'->0->>'pts')::numeric = 4 and data->'answers'->0->>'text' = 'A1'$$) = 1,
+  'a facilitator grades a quiz answer, but cannot change it');
+select t.fails($$delete from public.week_submissions$$, 'nobody deletes sent answers');
+select t.as_user(:A);
+select t.ok(t.n($$select * from public.week_submissions where item_id = 's1' and data->'comments'->0->>'text' = 'Good.'$$) = 1, 'Ana sees the facilitator''s comment');
 ------------------------------------------------------------------ discussion board
 select t.as_user(:A);
 insert into public.discussion_posts (course_id, title, body, user_id, author_name, author_role, pinned)

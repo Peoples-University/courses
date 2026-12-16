@@ -10,6 +10,10 @@
 //   staff_content   staff-only data (facilitators and the Course Lead)
 //   user_state      each person's own work and settings (only they can see it)
 //   reading_texts   checked text of each reading (staff write)
+//   wiki_pages      one row per Wiki term; participants request terms and edit
+//                   approved pages, staff approve and manage them
+//   week_submissions practice and quiz answers sent for grading; their author
+//                   and staff read them, staff add grades and comments
 //
 // Privacy is enforced by the database's row-level security, not by this file.
 (() => {
@@ -51,20 +55,24 @@ const STORE = new Map();          // key -> string, what app.js sees
 const BASE = new Map();           // last saved shared value, to skip unchanged writes
 
 // ---------------------------------------------------------------- key routing
-const SHARED_KEYS = new Set(['pup-proto-global', 'pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock',
+const SHARED_KEYS = new Set(['pup-proto-global', 'pup-proto-deckedits', 'pup-proto-decklock',
   'pup-proto-layers', 'pup-proto-layerreqs']);
+// The Wiki: its pages live in wiki_pages (one row each, so everyone's requests
+// and edits are saved), and each person's quotations in their own user_state.
+const WIKI_KEY = 'pup-proto-wiki';
+const WIKI_QUOTES = 'pup-wiki-quotes';
 const STAFF_KEYS = new Set(['pup-proto-people']);
 // Lab solutions: { <module id>: { file, name } }, staff only (the file ids too).
 const LABSOL = 'pup-proto-labsol';
 // pup-disc-tray: what you saved to put in a Discussion post; pup-disc-seen: which posts you've read.
 const PERSONAL_KEYS = new Set(['pup-moved-anns', 'pup-theme', 'pup-tts-voice', 'pup-disc-tray', 'pup-disc-seen']);
 const isWeekKey = k => k === 'pup-s3-proto-v1' ||
-  (k.startsWith('pup-proto-') && !SHARED_KEYS.has(k) && !STAFF_KEYS.has(k) && k !== LABSOL);
+  (k.startsWith('pup-proto-') && !SHARED_KEYS.has(k) && !STAFF_KEYS.has(k) && k !== LABSOL && k !== WIKI_KEY);
 const isTextKey = k => k.startsWith('pup-text-');
 // Each person's copy of a Lab notebook (site/lab.js): their own work, saved in user_state.
 const isLabKey = k => k.startsWith('pup-lab-');
 const managed = k => typeof k === 'string' &&
-  (SHARED_KEYS.has(k) || STAFF_KEYS.has(k) || k === LABSOL || PERSONAL_KEYS.has(k) || isWeekKey(k) || isTextKey(k) || isLabKey(k));
+  (SHARED_KEYS.has(k) || STAFF_KEYS.has(k) || k === LABSOL || k === WIKI_KEY || PERSONAL_KEYS.has(k) || isWeekKey(k) || isTextKey(k) || isLabKey(k));
 
 const isStaff = () => me && (me.role === 'facilitator' || me.role === 'lead');
 const isLead = () => me && me.role === 'lead';
@@ -202,13 +210,19 @@ async function signOut() {
 
 // ---------------------------------------------------------------- loading
 async function loadAll(uid) {
-  const [content, mine, staff, texts] = await Promise.all([
+  const [content, mine, staff, texts, wiki, subs] = await Promise.all([
     sb.from('course_content').select('key,data').eq('course_id', course.id),
     sb.from('user_state').select('key,data').eq('course_id', course.id).eq('user_id', uid),
     isStaff() ? sb.from('staff_content').select('key,data').eq('course_id', course.id) : { data: [] },
     sb.from('reading_texts').select('reading_key,body').eq('course_id', course.id),
+    sb.from('wiki_pages').select(WIKI_COLS).eq('course_id', course.id),
+    sb.from('week_submissions').select(SUB_COLS).eq('course_id', course.id),
   ]);
-  for (const r of [content, mine, staff, texts]) if (r.error) throw r.error;
+  for (const r of [content, mine, staff, texts, wiki, subs]) if (r.error) throw r.error;
+  SUB_ROWS = subs.data;
+  // app.js calls this each time it opens a week (also a week first opened
+  // now, which has no saved copy to add the submissions to).
+  window.pupWeekLoaded = (k, S) => { if (isWeekKey(k)) addSubmissions(k, S); };
   const C = Object.fromEntries(content.data.map(r => [r.key, r.data]));
   const U = Object.fromEntries(mine.data.map(r => [r.key, r.data]));
   const T = Object.fromEntries((staff.data || []).map(r => [r.key, r.data]));
@@ -222,8 +236,10 @@ async function loadAll(uid) {
     if (g.weeks && g.cur >= g.weeks.length) g.cur = 0;
     if (C['pup-proto-global']) STORE.set('pup-proto-global', JSON.stringify(g));
   }
-  for (const k of ['pup-proto-wiki', 'pup-proto-deckedits', 'pup-proto-decklock'])
+  for (const k of ['pup-proto-deckedits', 'pup-proto-decklock'])
     if (C[k] != null) STORE.set(k, JSON.stringify(C[k]));
+  WIKI_QUOTES_BASE = JSON.stringify(Array.isArray(U[WIKI_QUOTES]) ? U[WIKI_QUOTES] : []);
+  setWiki(wiki.data, JSON.parse(WIKI_QUOTES_BASE));
 
   // People: facilitator tags come from the real course members, and the
   // Class List from its own table (each person can edit their own row there).
@@ -248,6 +264,7 @@ async function loadAll(uid) {
       S.anns = [...(S.anns || []).filter(a => a.set !== FAC_SET), ...(shared.anns || [])];
       BASE.set('week:' + k, JSON.stringify(sharedOfWeek(S)));
     }
+    addSubmissions(k, S);
     // A copy saved without the week's settings (by the first version of this
     // file) can't be opened; let the app start that week afresh.
     if (Object.keys(S).length && S.states) STORE.set(k, JSON.stringify(S));
@@ -335,6 +352,184 @@ async function saveClassList(roster) {
 }
 
 // ---------------------------------------------------------------- saving
+// ---------------------------------------------------------------- Wiki
+// app.js keeps the Wiki as {terms, quotes}. Each term (with its whole edit
+// history) is a row in wiki_pages; the database decides what each person may
+// change (participants request terms and add versions to approved pages; staff
+// approve, rename, delete and restore) and stamps who saved each version.
+// Quotations are personal ("Your Quotations") and live in user_state.
+//
+// Participants' work shows as "participant" in app.js. Another participant's
+// shows as "participant:other", so the page says "A participant", not "You".
+const WIKI_COLS = 'id,data,created_by';
+const WIKI_BASE = new Map();      // term id -> last saved term (JSON, as the app sees it)
+let WIKI_QUOTES_BASE = '[]';
+let wikiLoadedAt = 0;
+const OTHER = 'participant:other';
+
+function wikiForApp(row) {
+  const t = { ...row.data };
+  const mine = row.created_by === me.user_id;
+  if (t.by === 'participant' && !mine) t.by = OTHER;
+  t.revs = (Array.isArray(t.revs) ? t.revs : []).map(r => {
+    if (!r || r.uid === me.user_id) return r;
+    const o = { ...r };
+    if (o.by === 'participant') o.by = OTHER;
+    // Quotes a version cites: credited to whoever saved that version.
+    if (o.cites && typeof o.cites === 'object') o.cites = mapBy(o.cites, 'participant', OTHER);
+    return o;
+  });
+  return t;
+}
+function mapBy(cites, from, to) {
+  const out = {};
+  for (const [k, c] of Object.entries(cites)) out[k] = c && c.by === from ? { ...c, by: to } : c;
+  return out;
+}
+function wikiForDb(t) {
+  const d = { ...t };
+  if (d.by === OTHER) d.by = 'participant';
+  d.revs = (Array.isArray(d.revs) ? d.revs : []).map(r => {
+    if (!r) return r;
+    const o = { ...r };
+    if (o.by === OTHER) o.by = 'participant';
+    if (o.cites && typeof o.cites === 'object') o.cites = mapBy(o.cites, OTHER, 'participant');
+    return o;
+  });
+  return d;
+}
+function setWiki(rows, quotes) {
+  WIKI_BASE.clear();
+  const terms = rows.map(wikiForApp).sort((a, b) => (a.at || 0) - (b.at || 0));
+  for (const t of terms) WIKI_BASE.set(t.id, JSON.stringify(t));
+  const v = JSON.stringify({ terms, quotes });
+  wikiLoadedAt = Date.now();
+  if (STORE.get(WIKI_KEY) === v) return false;
+  STORE.set(WIKI_KEY, v);
+  return true;
+}
+
+async function saveWiki(val) {
+  const terms = Array.isArray(val && val.terms) ? val.terms : [];
+  const quotes = Array.isArray(val && val.quotes) ? val.quotes : [];
+  const qs = JSON.stringify(quotes);
+  if (qs !== WIKI_QUOTES_BASE) {
+    await upsert('user_state', userRow(WIKI_QUOTES, quotes), 'course_id,user_id,key');
+    WIKI_QUOTES_BASE = qs;
+  }
+  const seen = new Set();
+  let refused = 0;
+  for (const t of terms) {
+    if (!t || typeof t.id !== 'string' || !Array.isArray(t.revs)) continue;
+    seen.add(t.id);
+    const s = JSON.stringify(t);
+    if (WIKI_BASE.get(t.id) === s) continue;
+    const data = wikiForDb(t);
+    const q = WIKI_BASE.has(t.id)
+      ? sb.from('wiki_pages').update({ data }).eq('course_id', course.id).eq('id', t.id).select('id')
+      : sb.from('wiki_pages').insert({ course_id: course.id, id: t.id, data }).select('id');
+    const { data: done, error } = await q;
+    if (error) throw error;
+    if (!done.length) { refused++; continue; }
+    WIKI_BASE.set(t.id, s);
+  }
+  // Pages taken out of the list were deleted for good (the Course Lead only).
+  for (const id of [...WIKI_BASE.keys()]) {
+    if (seen.has(id)) continue;
+    if (isLead()) {
+      const { error } = await sb.from('wiki_pages').delete().eq('course_id', course.id).eq('id', id);
+      if (error) throw error;
+    }
+    WIKI_BASE.delete(id);
+  }
+  if (refused) warn('A wiki page changed while you were working on it, so your change wasn’t saved. Reload the page to see the latest version.', 0);
+}
+
+// Others' requests and edits appear when you come back to the page.
+async function refreshWiki() {
+  if (timers.has(WIKI_KEY) || Date.now() - wikiLoadedAt < 30000) return;
+  const { data, error } = await sb.from('wiki_pages').select(WIKI_COLS).eq('course_id', course.id);
+  if (error || timers.has(WIKI_KEY)) return;
+  let quotes = [];
+  try { quotes = JSON.parse(STORE.get(WIKI_KEY) || '{}').quotes || []; } catch (e) { /* keep none */ }
+  if (setWiki(data, quotes))
+    dispatchEvent(new StorageEvent('storage', { key: WIKI_KEY, newValue: STORE.get(WIKI_KEY), storageArea: localStorage }));
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && me && course) refreshWiki().catch(() => {});
+});
+
+// ---------------------------------------------------------------- answers for grading
+// A week's S.subs (practice discussion answers) and S.qsubs (quiz written
+// answers) are sent to week_submissions, where staff can grade them. When the
+// week loads, your own submissions come back from there with their grades and
+// comments; staff also get everyone else's, marked _from (their author) so
+// they stay out of staff's own saved copy. The database lets staff change only
+// the grading fields.
+const SUB_COLS = 'user_id,user_name,week_key,kind,item_id,data';
+const SUB_LISTS = [['practice', 'subs'], ['quiz', 'qsubs']];
+const SUB_BASE = new Map();       // user|week|kind|item -> last saved submission (JSON)
+const subKey = (uid, week, kind, item) => [uid, week, kind, item].join('|');
+
+let SUB_ROWS = [];
+function addSubmissions(week, S, rows = SUB_ROWS) {
+  for (const [kind, f] of SUB_LISTS) {
+    const list = (Array.isArray(S[f]) ? S[f] : []).filter(x => x && !x._from);
+    for (const r of rows) {
+      if (r.week_key !== week || r.kind !== kind) continue;
+      if (r.user_id === me.user_id) {
+        const x = { ...r.data, who: 'You' };
+        const i = list.findIndex(y => y && y.id === r.item_id && !y._from);
+        if (i >= 0) list[i] = x; else list.push(x);
+        SUB_BASE.set(subKey(me.user_id, week, kind, r.item_id), JSON.stringify(x));
+      } else if (isStaff()) {
+        const x = { ...r.data, who: r.user_name || 'A participant', id: r.item_id + '_' + r.user_id.slice(0, 8), _from: r.user_id, _id: r.item_id };
+        list.push(x);
+        SUB_BASE.set(subKey(r.user_id, week, kind, r.item_id), JSON.stringify(x));
+      }
+    }
+    if (list.length || S[f]) S[f] = list;
+  }
+}
+
+async function saveSubmissions(week, S) {
+  for (const [kind, f] of SUB_LISTS) {
+    for (const x of Array.isArray(S[f]) ? S[f] : []) {
+      if (!x || !x.id) continue;
+      if (x._from) {
+        // Staff grading someone's answers.
+        if (!isStaff()) continue;
+        const key = subKey(x._from, week, kind, x._id), s = JSON.stringify(x);
+        if (SUB_BASE.get(key) === s) continue;
+        const { _from, _id, ...data } = x;
+        const { error } = await sb.from('week_submissions').update({ data: { ...data, id: _id } })
+          .eq('course_id', course.id).eq('user_id', _from).eq('week_key', week).eq('kind', kind).eq('item_id', _id);
+        if (error) throw error;
+        SUB_BASE.set(key, s);
+      } else {
+        // Your own: sent once (a submission isn't changed after it's sent).
+        const key = subKey(me.user_id, week, kind, x.id);
+        if (SUB_BASE.has(key)) continue;
+        const { error } = await sb.from('week_submissions').upsert(
+          { course_id: course.id, user_id: me.user_id, week_key: week, kind, item_id: String(x.id), data: x },
+          { onConflict: 'course_id,user_id,week_key,kind,item_id', ignoreDuplicates: true });
+        if (error) throw error;
+        SUB_BASE.set(key, JSON.stringify(x));
+      }
+    }
+  }
+}
+
+// Answers submitted before they were saved for grading are sent now.
+async function sendEarlierSubmissions() {
+  for (const [k, v] of STORE) {
+    if (!isWeekKey(k)) continue;
+    let S;
+    try { S = JSON.parse(v); } catch (e) { continue; }
+    if ((S.subs || []).some(x => x && !x._from) || (S.qsubs || []).some(x => x && !x._from)) await saveSubmissions(k, S);
+  }
+}
+
 const timers = new Map();
 function queueSave(k) {
   clearTimeout(timers.get(k));
@@ -369,6 +564,8 @@ async function save(k) {
       const { error } = await sb.from('courses').update({ title: t }).eq('id', course.id);
       if (!error) { course.title = t; document.title = t; }
     }
+  } else if (k === WIKI_KEY) {
+    await saveWiki(val);
   } else if (k === 'pup-proto-layers') {
     // Text layers in force: only the course lead writes them (a database trigger checks too).
     if (isLead()) await saveShared(k, val);
@@ -386,8 +583,12 @@ async function save(k) {
     // Keep a full personal copy (the week's shared settings included, as a
     // fallback); the shared copy wins on load. Facilitator notes live only in
     // the shared copy.
-    const personal = { ...val, anns: (val.anns || []).filter(a => a.set !== FAC_SET) };
+    // Answers sent for grading also go to week_submissions; other people's
+    // (which staff see for grading) stay out of the personal copy.
+    const personal = { ...val, anns: (val.anns || []).filter(a => a.set !== FAC_SET),
+      subs: (val.subs || []).filter(x => !x._from), qsubs: (val.qsubs || []).filter(x => !x._from) };
     await upsert('user_state', userRow(k, personal), 'course_id,user_id,key');
+    await saveSubmissions(k, val);
     if (isStaff()) await saveShared('week:' + k, sharedOfWeek(val));
   } else if (isTextKey(k)) {
     if (isStaff()) await upsert('reading_texts',
@@ -905,6 +1106,7 @@ async function start() {
   };
 
   await loadAll(user.id);
+  sendEarlierSubmissions().catch(err => warn('Could not send your earlier answers for grading: ' + err.message));
   await loadRoster();
   installStorageBridge();
   $('#cloudScreen')?.remove();
