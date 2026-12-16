@@ -650,6 +650,66 @@ select t.ok(t.n('select * from public.course_videos') = 2, 'participant sees it 
 select t.as_user(:F);
 select t.ok(t.changed($$delete from public.course_videos$$) = 2, 'facilitator removes videos');
 
+------------------------------------------------------------------ shared annotation sets, questions and slide notes
+select t.as_user(:A);
+insert into public.shared_items (course_id, owner_id, week_key, kind, item_id, audience, data) values
+  (:C, :A, 'pup-proto-s3', 'set', 'me', 'private', '{"set":{"id":"me","name":"My notes"},"anns":[{"id":"a1","c":"private note"}]}'),
+  (:C, :A, 'pup-proto-s3', 'set', 'ask', 'staff', '{"set":{"id":"ask","ask":true},"anns":[{"id":"q1","c":"Why?","ask":{"st":"open","re":[]}}]}');
+insert into public.shared_items (course_id, owner_id, week_key, kind, item_id, audience, editable, data) values
+  (:C, :A, 'pup-proto-s3', 'set', 'grp', 'cohort', true, '{"set":{"id":"grp","name":"Group notes"},"anns":[{"id":"a2","c":"Ana''s note"}]}');
+insert into public.shared_items (course_id, owner_id, week_key, kind, item_id, audience, recipients, data) values
+  (:C, :A, 'pup-proto-s3', 'note', 'n1', 'people', array[:B]::uuid[], '{"id":"n1","text":"For Ben"}');
+select t.ok(t.n($$select * from public.shared_items where data->'anns'->0->>'uid' = '00000000-0000-0000-0000-0000000000a1'$$) = 3,
+  'each annotation records its author');
+select t.as_user(:B);
+select t.ok(t.n($$select * from public.shared_items where item_id = 'me'$$) = 0, 'Ben cannot see Ana''s private notes');
+select t.ok(t.n($$select * from public.shared_items where item_id = 'ask'$$) = 0, 'Ben cannot see Ana''s questions for the facilitators');
+select t.ok(t.n($$select * from public.shared_items where item_id = 'grp'$$) = 1, 'Ben sees a set Ana shared with the cohort');
+select t.ok(t.n($$select * from public.shared_items where item_id = 'n1'$$) = 1, 'Ben sees a slide note Ana shared with him');
+update public.shared_items set audience = 'private', editable = false,
+  data = jsonb_set(data, '{anns}', (data->'anns') || '[{"id":"b1","c":"Ben adds"}]'::jsonb) where item_id = 'grp';
+select t.ok(t.n($$select * from public.shared_items where item_id = 'grp' and audience = 'cohort' and editable
+  and jsonb_array_length(data->'anns') = 2 and data->'anns'->1->>'uid' = '00000000-0000-0000-0000-0000000000b1'$$) = 1,
+  'Ben adds his own note to an editable shared set, but cannot change who it is shared with');
+update public.shared_items set data = jsonb_set(data, '{anns}', '[{"id":"a2","c":"Ben rewrote it","uid":"00000000-0000-0000-0000-0000000000a1"},{"id":"b1","c":"Ben adds","uid":"00000000-0000-0000-0000-0000000000b1"}]') where item_id = 'grp';
+select t.ok(t.n($$select * from public.shared_items where item_id = 'grp' and data->'anns' @> '[{"id":"a2","c":"Ana''s note"}]'$$) = 1,
+  'Ben cannot change or remove Ana''s notes in the set');
+select t.ok(t.changed($$update public.shared_items set data = '{"id":"n1","text":"forged"}' where item_id = 'n1'$$) = 0,
+  'Ben cannot change a slide note shared with him');
+select t.ok(t.changed($$delete from public.shared_items where item_id = 'grp'$$) = 0, 'Ben cannot delete Ana''s set');
+select t.as_user(:V);
+select t.ok(t.n($$select * from public.shared_items where item_id = 'n1'$$) = 0, 'Vi cannot see a slide note shared only with Ben');
+select t.as_user(:O);
+select t.ok(t.n('select * from public.shared_items') = 0, 'a lead of another course sees none of it');
+select t.as_user(:F);
+select t.ok(t.n($$select * from public.shared_items where item_id = 'ask'$$) = 1, 'a facilitator sees Ana''s question');
+select t.ok(t.n($$select * from public.shared_items where item_id in ('me', 'n1')$$) = 0,
+  'a facilitator cannot see Ana''s private notes or a note shared only with Ben');
+update public.shared_items set data = jsonb_set(data, '{anns,0,ask}', '{"st":"answered","re":[{"by":"f:JM","text":"Because of surplus value.","at":5}]}')
+  || '{"set":{"id":"ask","ask":true,"name":"forged"}}'
+  where item_id = 'ask';
+select t.ok(t.n($$select * from public.shared_items where item_id = 'ask' and data->'anns'->0->'ask'->>'st' = 'answered'
+  and data->'anns'->0->'ask'->'re'->0->>'text' = 'Because of surplus value.' and data->'anns'->0->>'c' = 'Why?' and not data->'set' ? 'name'$$) = 1,
+  'a facilitator replies to a question, but cannot change it');
+select t.as_user(:A);
+-- Ana saves from an older copy: the reply stays, and her follow-up reopens the question.
+update public.shared_items set data = jsonb_set(data, '{anns,0,ask}', '{"st":"open","re":[]}') where item_id = 'ask';
+select t.ok(t.n($$select * from public.shared_items where item_id = 'ask' and data->'anns'->0->'ask'->>'st' = 'answered' and jsonb_array_length(data->'anns'->0->'ask'->'re') = 1$$) = 1,
+  'a stale save keeps the facilitator''s reply');
+update public.shared_items set data = jsonb_set(data, '{anns,0,ask}', '{"st":"open","re":[{"by":"p:You","text":"And then?","at":9}]}') where item_id = 'ask';
+select t.ok(t.n($$select * from public.shared_items where item_id = 'ask' and data->'anns'->0->'ask'->>'st' = 'open' and jsonb_array_length(data->'anns'->0->'ask'->'re') = 2$$) = 1,
+  'a follow-up reopens the question and keeps the reply');
+update public.shared_items set data = jsonb_set(data, '{anns}', '[]') where item_id = 'grp';
+select t.ok(t.n($$select * from public.shared_items where item_id = 'grp' and jsonb_array_length(data->'anns') = 1 and data->'anns'->0->>'id' = 'b1'$$) = 1,
+  'Ana removes her own notes from the set; Ben''s stay');
+select t.as_user(:L);
+select t.ok(t.n('select * from public.shared_items') = 4, 'the course lead sees every set and every shared slide note');
+select t.ok(t.changed($$update public.shared_items set audience = 'cohort' where item_id = 'me'$$) = 0
+  or t.n($$select * from public.shared_items where item_id = 'me' and audience = 'private'$$) = 1,
+  'the course lead cannot share someone else''s private notes');
+select t.as_user(:A);
+select t.ok(t.changed($$delete from public.shared_items where item_id = 'n1'$$) = 1, 'Ana takes back her slide note');
+
 ------------------------------------------------------------------ drive grants and anonymous
 select t.as_user(:L);
 select t.fails('select * from public.drive_grants', 'even the lead cannot read Drive grants (server only)');

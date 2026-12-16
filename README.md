@@ -22,6 +22,9 @@ enforced by the database's row-level security rules in
   chosen participants or with the facilitator team. The Course Lead sees every
   annotation set and every shared slide note.
 - Facilitator annotation sets are visible to everyone in the course.
+- In a set shared as "everyone can edit", each person changes only their own
+  notes. Questions for the facilitators are seen by their author and staff;
+  staff can reply but not change the question.
 - The Class List, Evaluations, Approvals and quiz answer keys are staff-only.
 - Practice answers, quiz attempts and grades are visible to their author and staff.
   Staff can add grades and comments but cannot change the answers.
