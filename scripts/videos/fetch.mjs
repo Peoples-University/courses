@@ -261,13 +261,50 @@ async function handle(row) {
       creator: row.creator || info.channel || info.uploader || '',
       creator_url: row.creator_url || info.channel_url || info.uploader_url || '',
       len: Math.round(info.duration || row.len || 0),
-      ...(row.transcript ? {} : { transcript: tr && tr.length ? tr : null }),
+      ...(row.transcript ? {} : { transcript: tr && tr.length ? tr : null, needs_transcript: !(tr && tr.length) }),
     });
     console.log(`  ready: ${n} part(s)${tr ? ', ' + tr.length + ' transcript lines' : ', no captions'}`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
+// ---------------------------------------------------------------- transcripts (Whisper)
+// For videos with no YouTube captions: the whole file comes back from Drive
+// (or its parts, joined), ffmpeg takes out the audio, and faster-whisper
+// (scripts/videos/transcribe.py) writes the lines with their times.
+async function fetchTo(course, id, fh) {
+  const r = await g(course, `${DRIVE}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`);
+  for await (const chunk of r.body) await fh.write(chunk);
+}
+async function transcribeRow(row) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'vtr-'));
+  try {
+    console.log(`Transcript for "${row.title}" (${row.id})`);
+    const video = path.join(dir, 'video.mp4');
+    const fh = await open(video, 'w');
+    try {
+      if (row.drive_file) await fetchTo(row.course_id, row.drive_file, fh);
+      else for (const p of row.parts) await fetchTo(row.course_id, p, fh);
+    } finally { await fh.close(); }
+    const wav = path.join(dir, 'audio.wav');
+    await run(await tool('ffmpeg', 'FFMPEG'), ['-loglevel', 'error', '-y', '-i', video, '-vn', '-ac', '1', '-ar', '16000', wav]);
+    const py = env('PYTHON', 'python3');
+    const here = path.dirname(new URL(import.meta.url).pathname);
+    const out = await run(py, ['-I', path.join(here, 'transcribe.py'), wav, env('WHISPER_MODEL', 'small.en')], { echo: true });
+    const lines = JSON.parse(out);
+    await patch(row.id, { transcript: lines.length ? lines : null, needs_transcript: false, transcript_error: lines.length ? null : 'No speech was found in the video.' });
+    console.log(`  ${lines.length} transcript lines`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+function whyTr(e) {
+  const m = String(e && e.message || e);
+  if (/No module named .?faster_whisper/i.test(m)) return 'faster-whisper isn’t installed where the worker runs (pip install faster-whisper).';
+  if (/ENOENT|spawn /i.test(m)) return 'A tool the transcript needs (ffmpeg or python3) isn’t installed where the worker runs.';
+  return m.slice(0, 300);
+}
+
 function why(e) {
   const m = String(e && e.message || e);
   if (/Sign in to confirm|not a bot/i.test(m)) return 'YouTube asked the downloader to sign in (it blocks some servers). Add a YTDLP_COOKIES secret or run the worker on a computer at home.';
@@ -324,7 +361,7 @@ async function main() {
   const max = +env('MAX_VIDEOS', '10');
   for (let done = 0; done < max; done++) {
     const rows = await db('course_videos?status=eq.pending&source=eq.youtube&order=created_at&limit=1&select=*');
-    if (!rows.length) { console.log(done ? 'No more videos waiting.' : 'No videos waiting.'); return; }
+    if (!rows.length) { console.log(done ? 'No more videos waiting.' : 'No videos waiting.'); break; }
     const row = rows[0];
     // claim it (only if still pending, so two runs don't take the same one)
     const got = await db(`course_videos?id=eq.${row.id}&status=eq.pending`, {
@@ -338,4 +375,16 @@ async function main() {
     }
   }
 }
-main().catch(e => { console.error(e.message || e); process.exit(1); });
+async function transcripts() {
+  if (env('TRANSCRIBE') === 'off') return;
+  const rows = await db('course_videos?status=eq.ready&needs_transcript=is.true&order=created_at&limit=' + (+env('MAX_TRANSCRIPTS', '5')) + '&select=id,course_id,title,drive_file,parts');
+  if (!rows.length) { console.log('No transcripts waiting.'); return; }
+  for (const row of rows) {
+    try { await transcribeRow(row); }
+    catch (e) {
+      console.error('  transcript failed:', e.message);
+      await patch(row.id, { needs_transcript: false, transcript_error: whyTr(e) }).catch(() => {});
+    }
+  }
+}
+main().then(() => process.argv.length > 2 ? null : transcripts()).catch(e => { console.error(e.message || e); process.exit(1); });

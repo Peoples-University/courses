@@ -1,7 +1,9 @@
 name: Download course videos
 # Downloads the YouTube videos staff add on a week's Videos page and saves
 # them in the course Drive (Videos/Originals, plus playback parts under 7 MB in
-# Videos/Video Playback Parts), with a transcript from YouTube's captions. See
+# Videos/Video Playback Parts), with a transcript from YouTube's captions, and
+# makes transcripts with Whisper (faster-whisper, small.en) for uploaded videos
+# and YouTube videos without captions. See
 # scripts/videos/fetch.mjs.
 #
 # Runs every 15 minutes and quits at once when nothing is waiting. Uses the
@@ -46,7 +48,7 @@ jobs:
           AUTH=(-H "apikey: $KEY")
           case "$KEY" in sb_*) ;; *) AUTH+=(-H "Authorization: Bearer $KEY");; esac
           N=$(curl -fsS "${AUTH[@]}" -H "Prefer: count=exact" -H "Range: 0-0" -o /dev/null -D - \
-            "https://$SUPABASE_PROJECT_REF.supabase.co/rest/v1/course_videos?or=(status.eq.pending,status.eq.working)&source=eq.youtube&select=id" |
+            "https://$SUPABASE_PROJECT_REF.supabase.co/rest/v1/course_videos?or=(and(source.eq.youtube,status.in.(pending,working)),and(status.eq.ready,needs_transcript.is.true))&select=id" |
             tr -d '\r' | awk -F/ 'tolower($0) ~ /^content-range/ {print $2}')
           echo "Videos waiting: ${N:-0}"
           echo "waiting=${N:-0}" >> "$GITHUB_OUTPUT"
@@ -75,6 +77,12 @@ jobs:
           echo "YTDLP=$RUNNER_TEMP/tools/yt-dlp" >> "$GITHUB_ENV"
           echo "DENO=$RUNNER_TEMP/tools/deno" >> "$GITHUB_ENV"
           ./yt-dlp --version && ./deno --version | head -1
+          python3 -m pip install --user --quiet faster-whisper
+      - uses: actions/cache@v4
+        if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-small-en
       - name: Download and save the waiting videos
         if: steps.count.outputs.waiting != '0' && steps.count.outputs.waiting != ''
         run: |

@@ -543,6 +543,7 @@ select t.ok(t.changed($$insert into public.course_videos (course_id, week_key, s
 select t.ok(t.changed($$update public.course_videos set title = 'Renamed', parts = '{x}', status = 'ready' where yt = 'ksGnXTivB5U'$$) = 1, 'facilitator renames a video');
 select t.ok(t.n($$select * from public.course_videos where title = 'Renamed' and status = 'pending' and parts = '{}'$$) = 1,
   'staff cannot mark a YouTube video ready or change its Drive parts');
+select t.ok(t.n($$select * from public.course_videos where title = 'Our Talk' and needs_transcript$$) = 1, 'an uploaded video asks for a transcript');
 select t.as_user(:A);
 select t.ok(t.n('select * from public.course_videos') = 1, 'participant sees only the ready video');
 select t.fails($$insert into public.course_videos (course_id, week_key, source, title, parts)
